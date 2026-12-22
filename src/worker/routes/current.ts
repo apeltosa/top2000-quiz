@@ -172,11 +172,53 @@ function parseAtParam(
   return { ok: true, epochSec: Math.floor(parsedMs / 1000) };
 }
 
+const DEFAULT_PREVIEW_RANK = 2000;
+const MIN_PREVIEW_RANK = 1;
+const MAX_PREVIEW_RANK = 2000;
+
+function parseDemoParam(
+  raw: string | undefined,
+): { ok: true; isDemo: boolean } | { ok: false; error: string } {
+  if (raw === undefined || raw === "" || raw === "0") {
+    return { ok: true, isDemo: false };
+  }
+  if (raw === "1") {
+    return { ok: true, isDemo: true };
+  }
+  return { ok: false, error: "demo query parameter must be 0 or 1" };
+}
+
+function parsePreviewRankParam(
+  raw: string | undefined,
+): { ok: true; rank: number } | { ok: false; error: string } {
+  if (raw === undefined || raw.trim() === "") {
+    return { ok: true, rank: DEFAULT_PREVIEW_RANK };
+  }
+  const trimmed = raw.trim();
+  if (!/^\d+$/.test(trimmed)) {
+    return { ok: false, error: "rank must be an integer between 1 and 2000" };
+  }
+  const rank = Number(trimmed);
+  if (
+    !Number.isSafeInteger(rank) ||
+    rank < MIN_PREVIEW_RANK ||
+    rank > MAX_PREVIEW_RANK
+  ) {
+    return { ok: false, error: "rank must be an integer between 1 and 2000" };
+  }
+  return { ok: true, rank };
+}
+
 export function createCurrentRoute(deps: AppDeps = {}) {
   const now = deps.now ?? (() => new Date());
   const route = new Hono<{ Bindings: AppBindings }>();
 
   route.get("/", async (c) => {
+    const parsedDemo = parseDemoParam(c.req.query("demo"));
+    if (!parsedDemo.ok) {
+      return c.json({ error: parsedDemo.error }, 400);
+    }
+
     const rawAt = c.req.query("at");
     const hasExplicitAt = Boolean(rawAt && rawAt.trim() !== "");
     const parsed = parseAtParam(rawAt, now);
@@ -199,6 +241,58 @@ export function createCurrentRoute(deps: AppDeps = {}) {
 
       const broadcastStartUtc = bounds?.start_utc ?? null;
       const broadcastEndUtc = bounds?.end_utc ?? null;
+
+      if (parsedDemo.isDemo) {
+        const parsedRank = parsePreviewRankParam(c.req.query("rank"));
+        if (!parsedRank.ok) {
+          return c.json({ error: parsedRank.error }, 400);
+        }
+
+        const previewRow = await db
+          .prepare(
+            `SELECT ${PUBLIC_SONG_COLUMNS} FROM songs WHERE rank = ?1 LIMIT 1`,
+          )
+          .bind(parsedRank.rank)
+          .first<SongRow>();
+
+        if (!previewRow) {
+          return c.json({ error: "Song not found" }, 404);
+        }
+
+        const upcomingRow =
+          previewRow.rank > MIN_PREVIEW_RANK
+            ? await db
+                .prepare(
+                  `SELECT ${UPCOMING_SONG_COLUMNS} FROM songs WHERE rank = ?1 LIMIT 1`,
+                )
+                .bind(previewRow.rank - 1)
+                .first<UpcomingSongRow>()
+            : null;
+
+        const { attempt, officialAnswer } = await lookupAttempt(
+          db,
+          playerId,
+          previewRow.rank,
+          1,
+        );
+        const song = toPublicSong(previewRow);
+        if (attempt !== null && officialAnswer !== null) {
+          song.officialAnswer = officialAnswer;
+        }
+
+        const response: CurrentSongResponse = {
+          status: "playing",
+          source: "preview",
+          serverTimeUtc,
+          broadcastStartUtc,
+          broadcastEndUtc,
+          song,
+          upcomingSong: upcomingRow ? toUpcomingSong(upcomingRow) : null,
+          nextEventUtc: null,
+          attempt,
+        };
+        return c.json(response);
+      }
 
       if (broadcastStartUtc === null || broadcastEndUtc === null) {
         const emptyResponse: CurrentSongResponse = {

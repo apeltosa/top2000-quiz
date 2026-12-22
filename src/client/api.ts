@@ -35,6 +35,8 @@ async function readJsonOrThrow<T>(response: Response): Promise<T> {
 export interface FetchCurrentOptions {
   at?: string | null;
   playerId?: string | null;
+  isDemo?: boolean;
+  rank?: number | null;
   signal?: AbortSignal;
 }
 
@@ -42,7 +44,12 @@ export async function fetchCurrentSong(
   options: FetchCurrentOptions = {},
 ): Promise<CurrentSongResponse> {
   const params = new URLSearchParams();
-  if (options.at) {
+  if (options.isDemo) {
+    params.set("demo", "1");
+    if (typeof options.rank === "number" && Number.isInteger(options.rank)) {
+      params.set("rank", String(options.rank));
+    }
+  } else if (options.at) {
     params.set("at", options.at);
   }
   if (options.playerId) {

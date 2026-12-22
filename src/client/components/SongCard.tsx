@@ -96,6 +96,7 @@ export function SongCard({
           playerId={playerId}
           attempt={attempt}
           officialAnswer={song.officialAnswer}
+          isDemo={source === "preview"}
           onSubmitted={onAnswerSubmitted}
           onRefreshCurrent={onRefreshCurrent}
         />
