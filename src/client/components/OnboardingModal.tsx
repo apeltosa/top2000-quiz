@@ -1,6 +1,8 @@
 import { type FormEvent, useState } from "react";
 import type { PlayerResponse } from "../../shared/types.ts";
 import { createPlayer } from "../api.ts";
+import { useI18n } from "../i18n/context.tsx";
+import { translateApiError } from "../i18n/translations.ts";
 import {
   MAX_DISPLAY_NAME_LENGTH,
   validateDisplayName,
@@ -10,12 +12,14 @@ import {
   OrnamentalDivider,
   StainedGlassCrest,
 } from "./ArtNouveauFrames.tsx";
+import { LanguageSwitcher } from "./LanguageSwitcher.tsx";
 
 export interface OnboardingModalProps {
   onCreated: (player: PlayerResponse) => void;
 }
 
 export function OnboardingModal({ onCreated }: OnboardingModalProps) {
+  const { t } = useI18n();
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -31,7 +35,11 @@ export function OnboardingModal({ onCreated }: OnboardingModalProps) {
 
     const validation = validateDisplayName(name);
     if (!validation.ok) {
-      setError(validation.error);
+      setError(
+        validation.code === "DISPLAY_NAME_EMPTY"
+          ? t.errors.DISPLAY_NAME_EMPTY
+          : t.errors.DISPLAY_NAME_TOO_LONG(MAX_DISPLAY_NAME_LENGTH),
+      );
       return;
     }
 
@@ -42,9 +50,9 @@ export function OnboardingModal({ onCreated }: OnboardingModalProps) {
       onCreated(player);
     } catch (err) {
       setError(
-        err instanceof Error
-          ? err.message
-          : "Could not save your display name. Please try again.",
+        translateApiError(t, err, t.onboarding.saveNameError, {
+          displayName: MAX_DISPLAY_NAME_LENGTH,
+        }),
       );
       setSubmitting(false);
     }
@@ -60,20 +68,22 @@ export function OnboardingModal({ onCreated }: OnboardingModalProps) {
     >
       <div className="modal-card">
         <CornerFlourishes variant="gold" />
+        <div className="modal-lang-bar">
+          <LanguageSwitcher variant="vellum" />
+        </div>
         <StainedGlassCrest compact />
         <p className="app-kicker modal-kicker">NPO Radio 2 · 2026</p>
         <h2 id="onboarding-title" className="modal-title">
-          Join the Top 2000 Quiz
+          {t.onboarding.title}
         </h2>
         <OrnamentalDivider variant="gold" className="modal-divider" />
         <p id="onboarding-subtitle" className="modal-copy">
-          Pick a display name for the leaderboard before you start playing. You
-          can change it anytime from the header.
+          {t.onboarding.subtitle}
         </p>
 
         <form onSubmit={handleSubmit} noValidate>
           <label htmlFor="onboarding-display-name" className="field-label">
-            Display name
+            {t.onboarding.displayNameLabel}
           </label>
           <input
             id="onboarding-display-name"
@@ -86,7 +96,7 @@ export function OnboardingModal({ onCreated }: OnboardingModalProps) {
                 setError(null);
               }
             }}
-            placeholder="e.g. Freddie"
+            placeholder={t.onboarding.placeholder}
             autoComplete="nickname"
             autoFocus
             disabled={submitting}
@@ -96,7 +106,7 @@ export function OnboardingModal({ onCreated }: OnboardingModalProps) {
             }
           />
           <div id="onboarding-meta" className="field-meta">
-            <span>Shown on the quiz leaderboard</span>
+            <span>{t.onboarding.metaHint}</span>
             <span
               className={`field-counter${overLimit ? " field-counter-over" : ""}`}
             >
@@ -115,7 +125,7 @@ export function OnboardingModal({ onCreated }: OnboardingModalProps) {
             className="btn-primary modal-submit"
             disabled={submitting}
           >
-            {submitting ? "Joining…" : "Start playing"}
+            {submitting ? t.onboarding.submitting : t.onboarding.submit}
           </button>
         </form>
       </div>

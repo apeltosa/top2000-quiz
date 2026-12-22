@@ -1,3 +1,7 @@
+export type Language = "en" | "nl";
+
+export const DEFAULT_LANGUAGE: Language = "en";
+
 export type Difficulty = "Easy" | "Medium" | "Hard";
 
 export type Points = 1 | 2 | 3;

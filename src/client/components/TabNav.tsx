@@ -1,4 +1,5 @@
 import type { KeyboardEvent } from "react";
+import { useI18n } from "../i18n/context.tsx";
 
 export type AppTab = "quiz" | "leaderboard";
 
@@ -8,16 +9,14 @@ export interface TabNavProps {
   ariaHidden?: boolean;
 }
 
-const TABS: Array<{ id: AppTab; label: string; panelId: string; tabId: string }> = [
+const TABS: Array<{ id: AppTab; panelId: string; tabId: string }> = [
   {
     id: "quiz",
-    label: "Current Question",
     panelId: "panel-quiz",
     tabId: "tab-quiz",
   },
   {
     id: "leaderboard",
-    label: "Leaderboard",
     panelId: "panel-leaderboard",
     tabId: "tab-leaderboard",
   },
@@ -69,6 +68,8 @@ function LeaderboardIcon() {
 }
 
 export function TabNav({ activeTab, onChange, ariaHidden }: TabNavProps) {
+  const { t } = useI18n();
+
   function handleKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
     let nextIndex: number | null = null;
     if (event.key === "ArrowRight") {
@@ -92,12 +93,13 @@ export function TabNav({ activeTab, onChange, ariaHidden }: TabNavProps) {
   return (
     <nav
       className="tab-nav"
-      aria-label="Quiz navigation"
+      aria-label={t.tabs.navLabel}
       aria-hidden={ariaHidden || undefined}
     >
       <div className="tab-nav-inner" role="tablist" aria-orientation="horizontal">
         {TABS.map((tab, index) => {
           const isActive = activeTab === tab.id;
+          const label = tab.id === "quiz" ? t.tabs.quiz : t.tabs.leaderboard;
           return (
             <button
               key={tab.id}
@@ -112,7 +114,7 @@ export function TabNav({ activeTab, onChange, ariaHidden }: TabNavProps) {
               onKeyDown={(event) => handleKeyDown(event, index)}
             >
               {tab.id === "quiz" ? <QuizIcon /> : <LeaderboardIcon />}
-              <span className="tab-label">{tab.label}</span>
+              <span className="tab-label">{label}</span>
             </button>
           );
         })}

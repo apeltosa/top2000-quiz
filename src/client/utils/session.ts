@@ -10,17 +10,26 @@ export interface StoredPlayerSession {
 
 export type DisplayNameValidation =
   | { ok: true; value: string }
-  | { ok: false; error: string };
+  | {
+      ok: false;
+      error: string;
+      code: "DISPLAY_NAME_EMPTY" | "DISPLAY_NAME_TOO_LONG";
+    };
 
 export function validateDisplayName(raw: string): DisplayNameValidation {
   const value = raw.trim();
   if (value.length === 0) {
-    return { ok: false, error: "Please enter a display name." };
+    return {
+      ok: false,
+      error: "Please enter a display name.",
+      code: "DISPLAY_NAME_EMPTY",
+    };
   }
   if (value.length > MAX_DISPLAY_NAME_LENGTH) {
     return {
       ok: false,
       error: `Display name must be ${MAX_DISPLAY_NAME_LENGTH} characters or fewer.`,
+      code: "DISPLAY_NAME_TOO_LONG",
     };
   }
   return { ok: true, value };

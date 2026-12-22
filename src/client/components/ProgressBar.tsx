@@ -1,3 +1,4 @@
+import { useI18n } from "../i18n/context.tsx";
 import { formatMmSs } from "../utils/time.ts";
 
 interface ProgressBarProps {
@@ -6,6 +7,7 @@ interface ProgressBarProps {
 }
 
 export function ProgressBar({ elapsedSec, durationSec }: ProgressBarProps) {
+  const { t } = useI18n();
   const safeDuration = Math.max(1, durationSec);
   const clampedElapsed = Math.max(0, Math.min(safeDuration, elapsedSec));
   const remainingSec = Math.max(0, safeDuration - clampedElapsed);
@@ -16,7 +18,7 @@ export function ProgressBar({ elapsedSec, durationSec }: ProgressBarProps) {
       <div
         className="progress-track"
         role="progressbar"
-        aria-label="Song progress"
+        aria-label={t.progress.ariaLabel}
         aria-valuemin={0}
         aria-valuemax={safeDuration}
         aria-valuenow={Math.floor(clampedElapsed)}
@@ -25,8 +27,8 @@ export function ProgressBar({ elapsedSec, durationSec }: ProgressBarProps) {
         <span className="progress-filigree" aria-hidden="true" />
       </div>
       <div className="progress-labels">
-        <span>{formatMmSs(clampedElapsed)} elapsed</span>
-        <span>{formatMmSs(remainingSec)} left</span>
+        <span>{t.progress.elapsed(formatMmSs(clampedElapsed))}</span>
+        <span>{t.progress.left(formatMmSs(remainingSec))}</span>
       </div>
     </div>
   );

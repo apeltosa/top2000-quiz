@@ -1,5 +1,7 @@
 import { type CSSProperties, useEffect, useId, useRef } from "react";
 import type { Difficulty } from "../../shared/types.ts";
+import { useI18n } from "../i18n/context.tsx";
+import { formatDifficulty } from "../i18n/translations.ts";
 
 export interface CelebrationOverlayProps {
   points: number;
@@ -45,6 +47,7 @@ export function CelebrationOverlay({
   difficulty,
   onDismiss,
 }: CelebrationOverlayProps) {
+  const { t } = useI18n();
   const sunburstId = `${useId()}-sunburst`;
   const onDismissRef = useRef(onDismiss);
   onDismissRef.current = onDismiss;
@@ -67,14 +70,17 @@ export function CelebrationOverlay({
     };
   }, []);
 
-  const pointsWord = points === 1 ? "point" : "points";
+  const pointsWord = points === 1 ? t.common.pointSingular : t.common.pointPlural;
+  const difficultyLabel = difficulty
+    ? formatDifficulty(t, difficulty)
+    : undefined;
 
   return (
     <div
       className="celebration-overlay"
       role="status"
       aria-live="polite"
-      aria-label={`Correct! You earned ${points} ${pointsWord}${difficulty ? `, ${difficulty} difficulty` : ""}. Tap or press Escape to dismiss.`}
+      aria-label={t.celebration.ariaLabel(points, pointsWord, difficultyLabel)}
       onClick={onDismiss}
     >
       <div className="celebration-stage">
@@ -204,21 +210,21 @@ export function CelebrationOverlay({
           </svg>
 
           <div className="celebration-content">
-            <span className="celebration-kicker">Bravo!</span>
+            <span className="celebration-kicker">{t.celebration.kicker}</span>
             <span className="celebration-points">+{points}</span>
             <span className="celebration-unit">{pointsWord}</span>
-            {difficulty && (
+            {difficulty && difficultyLabel && (
               <span
                 className={`celebration-difficulty celebration-difficulty-${difficulty.toLowerCase()}`}
               >
-                {difficulty}
+                {difficultyLabel}
               </span>
             )}
           </div>
           <div className="celebration-shimmer" aria-hidden="true" />
         </div>
 
-        <p className="celebration-hint">Tap or press Esc to continue</p>
+        <p className="celebration-hint">{t.celebration.hint}</p>
       </div>
     </div>
   );

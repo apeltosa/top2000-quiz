@@ -229,17 +229,18 @@ export function OrnamentalDivider({
 
 export interface RankMedallionProps {
   rank: number;
+  ariaLabel?: string;
 }
 
 const MEDALLION_RAYS = [0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330];
 
-export function RankMedallion({ rank }: RankMedallionProps) {
+export function RankMedallion({ rank, ariaLabel }: RankMedallionProps) {
   const brassId = `${useId()}-brass`;
   const rankText = `#${rank}`;
   const isCompactFont = rank >= 1000;
 
   return (
-    <div className="rank-medallion" aria-label={`Rank ${rank}`}>
+    <div className="rank-medallion" aria-label={ariaLabel ?? `Rank ${rank}`}>
       <svg
         className="rank-medallion-ring"
         viewBox="0 0 80 80"

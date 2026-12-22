@@ -3,24 +3,26 @@ export function formatSlotWindow(
   slotStartUtc: number,
   slotEndUtc: number,
   timeZone?: string,
+  locale = "en-GB",
+  localFallback = "Local",
 ): { label: string; zoneName: string } {
   const startDate = new Date(slotStartUtc * 1000);
   const endDate = new Date(slotEndUtc * 1000);
 
-  const dateFmt = new Intl.DateTimeFormat("en-GB", {
+  const dateFmt = new Intl.DateTimeFormat(locale, {
     timeZone,
     day: "numeric",
     month: "short",
   });
 
-  const timeFmt = new Intl.DateTimeFormat("en-GB", {
+  const timeFmt = new Intl.DateTimeFormat(locale, {
     timeZone,
     hour: "2-digit",
     minute: "2-digit",
     hour12: false,
   });
 
-  const zoneFmt = new Intl.DateTimeFormat("en-GB", {
+  const zoneFmt = new Intl.DateTimeFormat(locale, {
     timeZone,
     timeZoneName: "short",
   });
@@ -31,7 +33,7 @@ export function formatSlotWindow(
 
   return {
     label: `${dateFmt.format(startDate)} · ${timeFmt.format(startDate)}–${timeFmt.format(endDate)}`,
-    zoneName: zonePart?.value ?? timeZone ?? "Local",
+    zoneName: zonePart?.value ?? timeZone ?? localFallback,
   };
 }
 
@@ -56,10 +58,10 @@ export function formatMmSs(seconds: number): string {
   return `${m}:${String(s).padStart(2, "0")}`;
 }
 
-export function getLocalTimeZoneName(): string {
+export function getLocalTimeZoneName(localFallback = "Local"): string {
   try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || "Local";
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || localFallback;
   } catch {
-    return "Local";
+    return localFallback;
   }
 }

@@ -1,11 +1,14 @@
 import { type FormEvent, type KeyboardEvent, useState } from "react";
 import type { PlayerResponse } from "../../shared/types.ts";
 import { updatePlayerDisplayName } from "../api.ts";
+import { useI18n } from "../i18n/context.tsx";
+import { translateApiError } from "../i18n/translations.ts";
 import {
   MAX_DISPLAY_NAME_LENGTH,
   validateDisplayName,
 } from "../utils/session.ts";
 import { CornerFlourishes, StainedGlassCrest } from "./ArtNouveauFrames.tsx";
+import { LanguageSwitcher } from "./LanguageSwitcher.tsx";
 
 export interface HeaderProps {
   player: PlayerResponse | null;
@@ -20,6 +23,7 @@ export function Header({
   isPreviewMode = false,
   onTogglePreview,
 }: HeaderProps) {
+  const { t } = useI18n();
   const [editing, setEditing] = useState(false);
   const [draftName, setDraftName] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -54,7 +58,11 @@ export function Header({
 
     const validation = validateDisplayName(draftName);
     if (!validation.ok) {
-      setError(validation.error);
+      setError(
+        validation.code === "DISPLAY_NAME_EMPTY"
+          ? t.errors.DISPLAY_NAME_EMPTY
+          : t.errors.DISPLAY_NAME_TOO_LONG(MAX_DISPLAY_NAME_LENGTH),
+      );
       return;
     }
 
@@ -72,9 +80,9 @@ export function Header({
       setEditing(false);
     } catch (err) {
       setError(
-        err instanceof Error
-          ? err.message
-          : "Could not update display name. Please try again.",
+        translateApiError(t, err, t.header.updateNameError, {
+          displayName: MAX_DISPLAY_NAME_LENGTH,
+        }),
       );
     } finally {
       setSaving(false);
@@ -91,36 +99,40 @@ export function Header({
       <p className="app-kicker">NPO Radio 2 · 2026</p>
       <h1 className="app-title">Top 2000 Quiz</h1>
 
-      {onTogglePreview && (
-        <div className="preview-header-bar">
-          {isPreviewMode && (
-            <span className="preview-header-badge" role="status">
-              Preview Mode · Demo Scoring
-            </span>
-          )}
-          <button
-            type="button"
-            className={`preview-header-toggle${isPreviewMode ? " preview-header-toggle-active" : ""}`}
-            onClick={onTogglePreview}
-            aria-pressed={isPreviewMode}
-          >
-            {isPreviewMode ? "Exit Preview" : "Preview Mode"}
-          </button>
-        </div>
-      )}
+      <div className="preview-header-bar">
+        <LanguageSwitcher variant="header" />
+        {onTogglePreview && (
+          <>
+            {isPreviewMode && (
+              <span className="preview-header-badge" role="status">
+                {t.header.previewBadge}
+              </span>
+            )}
+            <button
+              type="button"
+              className={`preview-header-toggle${isPreviewMode ? " preview-header-toggle-active" : ""}`}
+              onClick={onTogglePreview}
+              aria-pressed={isPreviewMode}
+            >
+              {isPreviewMode ? t.header.exitPreview : t.header.enterPreview}
+            </button>
+          </>
+        )}
+      </div>
 
       {player && !editing && (
         <div className="header-player">
           <span className="player-greeting">
-            Playing as <strong className="player-name">{player.displayName}</strong>
+            {t.header.playingAs}{" "}
+            <strong className="player-name">{player.displayName}</strong>
           </span>
           <button
             type="button"
             className="btn-header-ghost"
             onClick={startEditing}
-            aria-label="Edit display name"
+            aria-label={t.header.editAriaLabel}
           >
-            Edit
+            {t.header.edit}
           </button>
         </div>
       )}
@@ -133,7 +145,7 @@ export function Header({
         >
           <div className="player-edit-row">
             <label htmlFor="header-display-name" className="sr-only">
-              Display name
+              {t.header.displayNameLabel}
             </label>
             <input
               id="header-display-name"
@@ -157,7 +169,7 @@ export function Header({
               className="btn-header-save"
               disabled={saving}
             >
-              {saving ? "Saving…" : "Save"}
+              {saving ? t.header.saving : t.header.save}
             </button>
             <button
               type="button"
@@ -165,7 +177,7 @@ export function Header({
               onClick={cancelEditing}
               disabled={saving}
             >
-              Cancel
+              {t.header.cancel}
             </button>
           </div>
           {error && (

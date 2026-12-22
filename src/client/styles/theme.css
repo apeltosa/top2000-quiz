@@ -2276,3 +2276,86 @@ body {
   line-height: 1.4;
   color: var(--badge-medium-fg);
 }
+
+/* ==========================================================================
+   Language Switcher — Art Nouveau Pill Toggle (EN | NL)
+   ========================================================================== */
+
+.modal-lang-bar {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 4px;
+}
+
+.lang-switcher {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 999px;
+  font-family: var(--font-body);
+  flex: 0 0 auto;
+}
+
+.lang-switcher-header {
+  border: 1px solid rgba(231, 212, 168, 0.55);
+  background: rgba(10, 53, 48, 0.36);
+}
+
+.lang-switcher-vellum {
+  border: 1px solid var(--border-ornate);
+  background: var(--bg-card-inset);
+}
+
+.lang-switcher-btn {
+  appearance: none;
+  border: 0;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-family: var(--font-body);
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  line-height: 1.2;
+  cursor: pointer;
+  background: transparent;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.lang-switcher-header .lang-switcher-btn {
+  color: rgba(251, 247, 236, 0.86);
+}
+
+.lang-switcher-header .lang-switcher-btn:hover:not(.lang-switcher-btn-active) {
+  background: rgba(230, 194, 110, 0.18);
+  color: #fff8ea;
+}
+
+.lang-switcher-header .lang-switcher-btn-active {
+  background: linear-gradient(180deg, var(--accent-gold-bright) 0%, var(--accent-gold) 100%);
+  color: var(--bg-emerald-deep);
+}
+
+.lang-switcher-vellum .lang-switcher-btn {
+  color: var(--text-muted);
+}
+
+.lang-switcher-vellum .lang-switcher-btn:hover:not(.lang-switcher-btn-active) {
+  background: rgba(200, 155, 60, 0.16);
+  color: var(--bg-emerald);
+}
+
+.lang-switcher-vellum .lang-switcher-btn-active {
+  background: var(--bg-emerald);
+  color: var(--accent-gold-bright);
+}
+
+.lang-switcher-btn:focus-visible {
+  outline: 2px solid var(--accent-gold-bright);
+  outline-offset: 2px;
+}
+
+.lang-switcher-vellum .lang-switcher-btn:focus-visible {
+  outline-color: var(--accent-gold);
+}

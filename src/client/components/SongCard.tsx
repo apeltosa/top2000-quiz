@@ -5,6 +5,8 @@ import type {
   SubmitAnswerResponse,
   UpcomingSong,
 } from "../../shared/types.ts";
+import { useI18n } from "../i18n/context.tsx";
+import { formatDifficulty, formatPointsShort } from "../i18n/translations.ts";
 import { formatSlotWindow } from "../utils/time.ts";
 import { AnswerPanel } from "./AnswerPanel.tsx";
 import {
@@ -29,12 +31,6 @@ interface SongCardProps {
   onRefreshCurrent: () => void;
 }
 
-const SOURCE_LABELS: Record<CurrentSource, string> = {
-  live: "Live · NPO Radio 2",
-  schedule: "Schedule Estimate",
-  preview: "Preview",
-};
-
 export function SongCard({
   song,
   upcomingSong,
@@ -45,31 +41,49 @@ export function SongCard({
   onAnswerSubmitted,
   onRefreshCurrent,
 }: SongCardProps) {
+  const { locale, t } = useI18n();
   const cetSlot = formatSlotWindow(
     song.slotStartUtc,
     song.slotEndUtc,
     "Europe/Amsterdam",
+    locale,
+    t.common.localFallback,
   );
-  const localSlot = formatSlotWindow(song.slotStartUtc, song.slotEndUtc);
+  const localSlot = formatSlotWindow(
+    song.slotStartUtc,
+    song.slotEndUtc,
+    undefined,
+    locale,
+    t.common.localFallback,
+  );
   const elapsedSec = nowUtcSec - song.estimatedStartUtc;
   const difficultyClass = `difficulty-badge difficulty-${song.difficulty.toLowerCase()}`;
   const sourceClass = `source-badge source-${source}`;
+  const sourceLabel = t.song.sourceLabels[source];
 
   return (
     <>
-      <section className="card song-card" aria-label="Active song trivia">
+      <section className="card song-card" aria-label={t.song.sectionLabel}>
         <CornerFlourishes variant="gold" />
         <div className="song-meta-row">
           <div className="song-meta-left">
-            <RankMedallion rank={song.rank} />
-            <span className={sourceClass} aria-label={`Sync source: ${SOURCE_LABELS[source]}`}>
-              {source === "live" && <span className="source-dot" aria-hidden="true" />}
-              {SOURCE_LABELS[source]}
+            <RankMedallion
+              rank={song.rank}
+              ariaLabel={t.song.rankAria(song.rank)}
+            />
+            <span
+              className={sourceClass}
+              aria-label={t.song.sourceAria(sourceLabel)}
+            >
+              {source === "live" && (
+                <span className="source-dot" aria-hidden="true" />
+              )}
+              {sourceLabel}
             </span>
           </div>
           <span className={difficultyClass}>
-            {song.difficulty} · {song.points}{" "}
-            {song.points === 1 ? "pt" : "pts"}
+            {formatDifficulty(t, song.difficulty)} ·{" "}
+            {formatPointsShort(t, song.points)}
           </span>
         </div>
 
@@ -80,23 +94,30 @@ export function SongCard({
 
         <div className="timezone-grid">
           <div className="timezone-box">
-            <span className="timezone-label">Netherlands ({cetSlot.zoneName})</span>
+            <span className="timezone-label">
+              {t.song.netherlandsLabel(cetSlot.zoneName)}
+            </span>
             <span className="timezone-value">{cetSlot.label}</span>
           </div>
           <div className="timezone-box">
-            <span className="timezone-label">Your Time ({localSlot.zoneName})</span>
+            <span className="timezone-label">
+              {t.song.yourTimeLabel(localSlot.zoneName)}
+            </span>
             <span className="timezone-value">{localSlot.label}</span>
           </div>
         </div>
 
         {source === "preview" ? (
-          <div className="progress-wrap progress-preview" aria-label="Preview mode — no live timer">
+          <div
+            className="progress-wrap progress-preview"
+            aria-label={t.song.previewProgressAria}
+          >
             <div className="progress-track">
               <div className="progress-fill" style={{ width: "100%" }} />
               <span className="progress-filigree" aria-hidden="true" />
             </div>
             <div className="progress-labels">
-              <span>Preview Mode · Any Time</span>
+              <span>{t.song.previewProgressText}</span>
             </div>
           </div>
         ) : (
@@ -106,7 +127,7 @@ export function SongCard({
         <OrnamentalDivider variant="gold" />
 
         <div className="question-box">
-          <p className="question-label">Trivia Question</p>
+          <p className="question-label">{t.song.triviaQuestion}</p>
           <p className="question-text">{song.question}</p>
         </div>
 
@@ -123,14 +144,14 @@ export function SongCard({
       </section>
 
       {upcomingSong && (
-        <aside className="upcoming-teaser" aria-label="Up next">
-          <p className="upcoming-label">Up Next</p>
+        <aside className="upcoming-teaser" aria-label={t.song.upNextAria}>
+          <p className="upcoming-label">{t.song.upNext}</p>
           <p className="upcoming-title">
             #{upcomingSong.rank} — {upcomingSong.artist} · {upcomingSong.title}
           </p>
           <p className="upcoming-meta">
-            {upcomingSong.year} · {upcomingSong.difficulty} ({upcomingSong.points}{" "}
-            {upcomingSong.points === 1 ? "pt" : "pts"})
+            {upcomingSong.year} · {formatDifficulty(t, upcomingSong.difficulty)} (
+            {formatPointsShort(t, upcomingSong.points)})
           </p>
         </aside>
       )}

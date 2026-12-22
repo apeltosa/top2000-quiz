@@ -1,4 +1,6 @@
 import type { BroadcastStatus, UpcomingSong } from "../../shared/types.ts";
+import { useI18n } from "../i18n/context.tsx";
+import { formatDifficulty, formatPointsShort } from "../i18n/translations.ts";
 import { formatCountdown, formatSlotWindow } from "../utils/time.ts";
 import {
   CornerFlourishes,
@@ -21,28 +23,38 @@ export function BroadcastState({
   upcomingSong,
   onEnterPreview,
 }: BroadcastStateProps) {
+  const { locale, t } = useI18n();
   const remainingSec = nextEventUtc !== null ? nextEventUtc - nowUtcSec : null;
 
   if (status === "pre_broadcast") {
     const startWindow =
       nextEventUtc !== null
-        ? formatSlotWindow(nextEventUtc, nextEventUtc + 3600, "Europe/Amsterdam")
+        ? formatSlotWindow(
+            nextEventUtc,
+            nextEventUtc + 3600,
+            "Europe/Amsterdam",
+            locale,
+            t.common.localFallback,
+          )
         : null;
     const localStartWindow =
       nextEventUtc !== null
-        ? formatSlotWindow(nextEventUtc, nextEventUtc + 3600)
+        ? formatSlotWindow(
+            nextEventUtc,
+            nextEventUtc + 3600,
+            undefined,
+            locale,
+            t.common.localFallback,
+          )
         : null;
 
     return (
-      <section className="card state-card" aria-label="Broadcast countdown">
+      <section className="card state-card" aria-label={t.broadcast.preSectionLabel}>
         <CornerFlourishes variant="gold" />
         <RadioSalonIcon status="pre_broadcast" />
-        <h2 className="state-heading">The Countdown Begins Soon</h2>
+        <h2 className="state-heading">{t.broadcast.preHeading}</h2>
         <OrnamentalDivider variant="gold" className="state-divider" />
-        <p className="state-copy">
-          NPO Radio 2 Top 2000 kicks off on Christmas morning in the Netherlands.
-          Gather your friends and get ready to play along live.
-        </p>
+        <p className="state-copy">{t.broadcast.preCopy}</p>
 
         {remainingSec !== null && (
           <div className="countdown" aria-live="polite">
@@ -53,11 +65,15 @@ export function BroadcastState({
         {startWindow && localStartWindow && (
           <div className="timezone-grid">
             <div className="timezone-box">
-              <span className="timezone-label">Starts ({startWindow.zoneName})</span>
+              <span className="timezone-label">
+                {t.broadcast.startsLabel(startWindow.zoneName)}
+              </span>
               <span className="timezone-value">{startWindow.label}</span>
             </div>
             <div className="timezone-box">
-              <span className="timezone-label">Your Time ({localStartWindow.zoneName})</span>
+              <span className="timezone-label">
+                {t.broadcast.yourTimeLabel(localStartWindow.zoneName)}
+              </span>
               <span className="timezone-value">{localStartWindow.label}</span>
             </div>
           </div>
@@ -65,29 +81,26 @@ export function BroadcastState({
 
         {upcomingSong && (
           <div className="upcoming-teaser">
-            <p className="upcoming-label">Opening Song</p>
+            <p className="upcoming-label">{t.broadcast.openingSong}</p>
             <p className="upcoming-title">
               #{upcomingSong.rank} — {upcomingSong.artist} · {upcomingSong.title}
             </p>
             <p className="upcoming-meta">
-              {upcomingSong.year} · {upcomingSong.difficulty} ({upcomingSong.points}{" "}
-              {upcomingSong.points === 1 ? "pt" : "pts"})
+              {upcomingSong.year} · {formatDifficulty(t, upcomingSong.difficulty)} (
+              {formatPointsShort(t, upcomingSong.points)})
             </p>
           </div>
         )}
 
         {onEnterPreview && (
           <div className="preview-cta-box">
-            <p className="preview-cta-copy">
-              Want to explore the playlist early? Jump to any rank from #2000 to #1
-              with isolated demo scoring.
-            </p>
+            <p className="preview-cta-copy">{t.broadcast.previewCtaCopy}</p>
             <button
               type="button"
               className="preview-cta-btn"
               onClick={onEnterPreview}
             >
-              Try Preview Mode
+              {t.broadcast.previewCtaButton}
             </button>
           </div>
         )}
@@ -97,15 +110,15 @@ export function BroadcastState({
 
   if (status === "intermission") {
     return (
-      <section className="card state-card" aria-label="Intermission">
+      <section
+        className="card state-card"
+        aria-label={t.broadcast.intermissionSectionLabel}
+      >
         <CornerFlourishes variant="gold" />
         <RadioSalonIcon status="intermission" />
-        <h2 className="state-heading">Short Radio Break</h2>
+        <h2 className="state-heading">{t.broadcast.intermissionHeading}</h2>
         <OrnamentalDivider variant="gold" className="state-divider" />
-        <p className="state-copy">
-          Between tracks on NPO Radio 2. The next trivia question appears
-          automatically when the next song starts.
-        </p>
+        <p className="state-copy">{t.broadcast.intermissionCopy}</p>
 
         {remainingSec !== null && (
           <div className="countdown" aria-live="polite">
@@ -115,13 +128,13 @@ export function BroadcastState({
 
         {upcomingSong && (
           <div className="upcoming-teaser">
-            <p className="upcoming-label">Up Next</p>
+            <p className="upcoming-label">{t.broadcast.upNext}</p>
             <p className="upcoming-title">
               #{upcomingSong.rank} — {upcomingSong.artist} · {upcomingSong.title}
             </p>
             <p className="upcoming-meta">
-              {upcomingSong.year} · {upcomingSong.difficulty} ({upcomingSong.points}{" "}
-              {upcomingSong.points === 1 ? "pt" : "pts"})
+              {upcomingSong.year} · {formatDifficulty(t, upcomingSong.difficulty)} (
+              {formatPointsShort(t, upcomingSong.points)})
             </p>
           </div>
         )}
@@ -130,15 +143,15 @@ export function BroadcastState({
   }
 
   return (
-    <section className="card state-card" aria-label="Broadcast complete">
+    <section
+      className="card state-card"
+      aria-label={t.broadcast.postSectionLabel}
+    >
       <CornerFlourishes variant="burgundy" />
       <RadioSalonIcon status="post_broadcast" />
-      <h2 className="state-heading">Gelukkig Nieuwjaar!</h2>
+      <h2 className="state-heading">{t.broadcast.postHeading}</h2>
       <OrnamentalDivider variant="gold" className="state-divider" />
-      <p className="state-copy">
-        The 2026 NPO Radio 2 Top 2000 broadcast has concluded. Thanks for playing
-        together across time zones — see you next December!
-      </p>
+      <p className="state-copy">{t.broadcast.postCopy}</p>
     </section>
   );
 }

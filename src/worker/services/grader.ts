@@ -43,6 +43,35 @@ const NUMBER_WORDS: Record<string, string> = {
   seventy: "70",
   eighty: "80",
   ninety: "90",
+  // Dutch number words (note: "een" is handled contextually in normalizeText so
+  // leading indefinite article stripping still works for phrases like "een school shooting").
+  nul: "0",
+  twee: "2",
+  drie: "3",
+  vier: "4",
+  vijf: "5",
+  zes: "6",
+  zeven: "7",
+  acht: "8",
+  negen: "9",
+  tien: "10",
+  elf: "11",
+  twaalf: "12",
+  dertien: "13",
+  veertien: "14",
+  vijftien: "15",
+  zestien: "16",
+  zeventien: "17",
+  achttien: "18",
+  negentien: "19",
+  twintig: "20",
+  dertig: "30",
+  veertig: "40",
+  vijftig: "50",
+  zestig: "60",
+  zeventig: "70",
+  tachtig: "80",
+  negentig: "90",
 };
 
 const STOPWORDS = new Set([
@@ -96,6 +125,30 @@ const STOPWORDS = new Set([
   "like",
   "made",
   "named",
+  // Dutch stopwords
+  "voor",
+  "naar",
+  "door",
+  "zijn",
+  "haar",
+  "deze",
+  "maar",
+  "niet",
+  "meer",
+  "meest",
+  "werd",
+  "waren",
+  "heeft",
+  "hadden",
+  "wordt",
+  "worden",
+  "waarin",
+  "waar",
+  "welke",
+  "welk",
+  "zoals",
+  "alleen",
+  "toen",
 ]);
 
 const UNIT_WORDS = new Set([
@@ -138,6 +191,36 @@ const UNIT_WORDS = new Set([
   "million",
   "thousand",
   "hundred",
+  // Dutch unit words
+  "dag",
+  "dagen",
+  "week",
+  "weken",
+  "maand",
+  "maanden",
+  "jaar",
+  "jaren",
+  "uur",
+  "uren",
+  "minuut",
+  "minuten",
+  "seconde",
+  "seconden",
+  "nummer",
+  "nummers",
+  "lied",
+  "liedje",
+  "liedjes",
+  "prijs",
+  "prijzen",
+  "keer",
+  "punt",
+  "punten",
+  "mensen",
+  "persoon",
+  "miljoen",
+  "duizend",
+  "honderd",
 ]);
 
 const PARTIAL_GENERIC_WORDS = new Set([
@@ -214,10 +297,64 @@ const PARTIAL_GENERIC_WORDS = new Set([
   "pressure",
   "makes",
   "diamonds",
+  // Dutch generic words
+  "beste",
+  "vrouw",
+  "nederlands",
+  "nederlandse",
+  "brits",
+  "britse",
+  "koninklijk",
+  "koninklijke",
+  "noord",
+  "zuid",
+  "oost",
+  "west",
+  "nacht",
+  "officieel",
+  "officiele",
+  "origineel",
+  "originele",
+  "eerste",
+  "laatste",
+  "groot",
+  "grote",
+  "goed",
+  "goede",
+  "hoog",
+  "hoge",
+  "zwart",
+  "zwarte",
+  "blauw",
+  "blauwe",
+  "groen",
+  "groene",
+  "goud",
+  "gouden",
+  "zilver",
+  "zilveren",
+  "jong",
+  "jonge",
+  "liefde",
+  "muziek",
+  "stad",
+  "leven",
+  "vrij",
+  "vrije",
+  "donker",
+  "donkere",
+  "licht",
+  "lichte",
+  "huis",
+  "straat",
+  "naam",
+  "woord",
+  "deel",
+  "spel",
 ]);
 
 const PAREN_PREFIX_RE =
-  /^(?:or|by|played by|performed by|sung by|written by|inspired by|also known as|aka|e\.g\.|i\.e\.)\s+/i;
+  /^(?:or|by|played by|performed by|sung by|written by|inspired by|also known as|aka|e\.g\.|i\.e\.|of|door|gespeeld door|uitgevoerd door|gezongen door|geschreven door|geïnspireerd door|geinspireerd door|ook bekend als|bijv\.)\s+/i;
 
 export function normalizeText(input: string): string {
   const base = baseNormalizeText(input);
@@ -225,8 +362,16 @@ export function normalizeText(input: string): string {
     return "";
   }
 
-  const mapped = base
-    .split(" ")
+  if (base === "een") {
+    return "1";
+  }
+
+  const tokens = base.split(" ");
+  if (tokens.length === 2 && tokens[0] === "een" && UNIT_WORDS.has(tokens[1]!)) {
+    return `1 ${tokens[1]!}`;
+  }
+
+  const mapped = tokens
     .map((tok) => NUMBER_WORDS[tok] ?? tok)
     .join(" ");
 

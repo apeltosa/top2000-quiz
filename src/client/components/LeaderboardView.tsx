@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { LeaderboardEntry } from "../../shared/types.ts";
 import { fetchLeaderboard } from "../api.ts";
+import { useI18n } from "../i18n/context.tsx";
+import { formatPointsShort, translateApiError } from "../i18n/translations.ts";
 import {
   CornerFlourishes,
   LaurelCrown,
@@ -15,10 +17,6 @@ export interface LeaderboardViewProps {
   currentPlayerId: string | null;
   currentPlayerName?: string | null;
   isDemo?: boolean;
-}
-
-function formatPointsLabel(points: number): string {
-  return `${points} ${points === 1 ? "pt" : "pts"}`;
 }
 
 function podiumSlotOrder(players: LeaderboardEntry[]): LeaderboardEntry[] {
@@ -36,6 +34,7 @@ export function LeaderboardView({
   currentPlayerName,
   isDemo = false,
 }: LeaderboardViewProps) {
+  const { locale, t } = useI18n();
   const [players, setPlayers] = useState<LeaderboardEntry[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -75,16 +74,14 @@ export function LeaderboardView({
         if (seq !== reqSeqRef.current) {
           return;
         }
-        setError(
-          err instanceof Error ? err.message : "Unable to load leaderboard",
-        );
+        setError(translateApiError(t, err, t.leaderboard.loadError));
       } finally {
         if (seq === reqSeqRef.current) {
           setLoading(false);
         }
       }
     },
-    [isDemo],
+    [isDemo, t],
   );
 
   useEffect(() => {
@@ -107,7 +104,7 @@ export function LeaderboardView({
 
   const updatedLabel =
     lastUpdatedSec !== null
-      ? new Date(lastUpdatedSec * 1000).toLocaleTimeString([], {
+      ? new Date(lastUpdatedSec * 1000).toLocaleTimeString(locale, {
           hour: "2-digit",
           minute: "2-digit",
           second: "2-digit",
@@ -119,16 +116,16 @@ export function LeaderboardView({
   return (
     <section
       className="card leaderboard-card"
-      aria-label="Leaderboard standings"
+      aria-label={t.leaderboard.sectionLabel}
     >
       <CornerFlourishes variant="gold" />
       <div className="leaderboard-header">
         <div>
           <p className="leaderboard-kicker">
-            {isDemo ? "Preview Standings — Demo Mode" : "Live Standings"}
+            {isDemo ? t.leaderboard.demoKicker : t.leaderboard.liveKicker}
           </p>
           <h2 className="leaderboard-title">
-            {isDemo ? "Preview Standings" : "Leaderboard"}
+            {isDemo ? t.leaderboard.demoTitle : t.leaderboard.liveTitle}
           </h2>
         </div>
         <div className="leaderboard-header-actions">
@@ -139,26 +136,25 @@ export function LeaderboardView({
               void loadLeaderboard();
             }}
             disabled={loading}
-            aria-label="Refresh leaderboard"
+            aria-label={t.leaderboard.refreshAria}
           >
-            {loading && players !== null ? "Refreshing…" : "Refresh"}
+            {loading && players !== null
+              ? t.leaderboard.refreshing
+              : t.leaderboard.refresh}
           </button>
         </div>
       </div>
 
       {isDemo && (
         <div className="preview-leaderboard-banner" role="status">
-          <span className="preview-pill">Demo Mode</span>
-          <span>
-            Showing isolated Preview mode scores only — live broadcast standings
-            are unaffected.
-          </span>
+          <span className="preview-pill">{t.leaderboard.demoPill}</span>
+          <span>{t.leaderboard.demoBanner}</span>
         </div>
       )}
 
       <p className="leaderboard-meta">
-        Ranked by points, then correct answers, then earliest last correct.
-        {updatedLabel ? ` · Updated ${updatedLabel}` : ""}
+        {t.leaderboard.metaPrefix}
+        {updatedLabel ? t.leaderboard.updatedAt(updatedLabel) : ""}
       </p>
 
       <OrnamentalDivider variant="gold" className="leaderboard-divider" />
@@ -171,17 +167,15 @@ export function LeaderboardView({
 
       {players === null && !error && (
         <div className="leaderboard-state" aria-busy="true">
-          <p className="state-copy">Loading standings…</p>
+          <p className="state-copy">{t.leaderboard.loading}</p>
         </div>
       )}
 
       {players !== null && players.length === 0 && !error && (
         <div className="leaderboard-state">
-          <p className="state-heading">No players yet</p>
+          <p className="state-heading">{t.leaderboard.emptyHeading}</p>
           <p className="state-copy">
-            {isDemo
-              ? "Try answering a song in Preview mode to appear on the demo standings!"
-              : "Join the quiz and answer a question to take the top spot!"}
+            {isDemo ? t.leaderboard.emptyDemo : t.leaderboard.emptyLive}
           </p>
         </div>
       )}
@@ -190,7 +184,7 @@ export function LeaderboardView({
         <>
           <div
             className={`podium-grid${podiumPlayers.length < 3 ? " podium-grid-compact" : ""}`}
-            aria-label="Top 3 players"
+            aria-label={t.leaderboard.podiumAria}
           >
             {podiumPlayers.map((entry) => {
               const isCurrent =
@@ -218,17 +212,23 @@ export function LeaderboardView({
                   <p className="podium-name" title={entry.displayName}>
                     {entry.displayName}
                   </p>
-                  {isCurrent && <span className="you-badge you-badge-podium">You</span>}
-                  <p className="podium-points">{formatPointsLabel(entry.totalPoints)}</p>
+                  {isCurrent && (
+                    <span className="you-badge you-badge-podium">
+                      {t.leaderboard.youBadge}
+                    </span>
+                  )}
+                  <p className="podium-points">
+                    {formatPointsShort(t, entry.totalPoints)}
+                  </p>
                   <p className="podium-correct">
-                    {entry.correctCount} correct
+                    {t.leaderboard.correctCount(entry.correctCount)}
                   </p>
                 </div>
               );
             })}
           </div>
 
-          <ol className="leaderboard-list" aria-label="Full player rankings">
+          <ol className="leaderboard-list" aria-label={t.leaderboard.listAria}>
             {players.map((entry) => {
               const isCurrent =
                 currentPlayerId !== null && entry.playerId === currentPlayerId;
@@ -256,21 +256,35 @@ export function LeaderboardView({
                       <span className="leaderboard-name">
                         {entry.displayName}
                       </span>
-                      {isCurrent && <span className="you-badge">You</span>}
+                      {isCurrent && (
+                        <span className="you-badge">{t.leaderboard.youBadge}</span>
+                      )}
                     </div>
-                    <div className="leaderboard-breakdown" aria-label="Correct answers breakdown">
+                    <div
+                      className="leaderboard-breakdown"
+                      aria-label={t.leaderboard.breakdownAria}
+                    >
                       <span className="leaderboard-correct-total">
-                        {entry.correctCount} correct
+                        {t.leaderboard.correctCount(entry.correctCount)}
                       </span>
                       <span className="breakdown-sep" aria-hidden="true">·</span>
-                      <span className="breakdown-chip breakdown-easy" title="Easy correct">
-                        E {entry.easyCount}
+                      <span
+                        className="breakdown-chip breakdown-easy"
+                        title={t.leaderboard.breakdownTitle.Easy}
+                      >
+                        {t.common.difficultyShort.Easy} {entry.easyCount}
                       </span>
-                      <span className="breakdown-chip breakdown-medium" title="Medium correct">
-                        M {entry.mediumCount}
+                      <span
+                        className="breakdown-chip breakdown-medium"
+                        title={t.leaderboard.breakdownTitle.Medium}
+                      >
+                        {t.common.difficultyShort.Medium} {entry.mediumCount}
                       </span>
-                      <span className="breakdown-chip breakdown-hard" title="Hard correct">
-                        H {entry.hardCount}
+                      <span
+                        className="breakdown-chip breakdown-hard"
+                        title={t.leaderboard.breakdownTitle.Hard}
+                      >
+                        {t.common.difficultyShort.Hard} {entry.hardCount}
                       </span>
                     </div>
                   </div>
@@ -278,7 +292,9 @@ export function LeaderboardView({
                   <div className="leaderboard-score">
                     <span className="leaderboard-points">{entry.totalPoints}</span>
                     <span className="leaderboard-points-unit">
-                      {entry.totalPoints === 1 ? "pt" : "pts"}
+                      {entry.totalPoints === 1
+                        ? t.common.ptSingular
+                        : t.common.ptPlural}
                     </span>
                   </div>
                 </li>

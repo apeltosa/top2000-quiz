@@ -7,6 +7,8 @@ import type {
   SubmitAnswerResponse,
 } from "../shared/types.ts";
 import { ApiError, fetchCurrentSong, fetchPlayer } from "./api.ts";
+import { useI18n } from "./i18n/context.tsx";
+import { translateApiError } from "./i18n/translations.ts";
 import {
   CornerFlourishes,
   OrnamentalDivider,
@@ -60,6 +62,7 @@ function readInitialPreview(): { enabled: boolean; rank: number } {
 }
 
 export function App() {
+  const { lang, t } = useI18n();
   const [initialPreview] = useState(readInitialPreview);
   const [activeTab, setActiveTab] = useState<AppTab>("quiz");
   const [isPreviewMode, setIsPreviewMode] = useState(initialPreview.enabled);
@@ -130,9 +133,7 @@ export function App() {
         });
         setSessionStatus("ready");
         setSessionError(
-          err instanceof Error
-            ? err.message
-            : "Unable to verify player session",
+          translateApiError(t, err, t.app.verifySessionError),
         );
       }
     })();
@@ -140,6 +141,7 @@ export function App() {
     return () => {
       controller.abort();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const handlePlayerCreated = useCallback((created: PlayerResponse) => {
@@ -167,6 +169,7 @@ export function App() {
           playerId: playerIdRef.current,
           isDemo: isPreviewMode,
           rank: isPreviewMode ? previewRank : null,
+          lang,
           signal,
         });
         if (seq !== currentReqSeqRef.current) {
@@ -184,16 +187,14 @@ export function App() {
         if (seq !== currentReqSeqRef.current) {
           return;
         }
-        setError(
-          err instanceof Error ? err.message : "Unable to sync quiz state",
-        );
+        setError(translateApiError(t, err, t.app.syncQuizError));
       } finally {
         if (seq === currentReqSeqRef.current) {
           setPreviewLoading(false);
         }
       }
     },
-    [isPreviewMode, previewRank],
+    [isPreviewMode, previewRank, lang, t],
   );
 
   const handleEnterPreview = useCallback(() => {
@@ -336,7 +337,7 @@ export function App() {
     }
   }, [isPreviewMode, data, nowUtcSec, loadCurrent]);
 
-  const localTz = getLocalTimeZoneName();
+  const localTz = getLocalTimeZoneName(t.common.localFallback);
   const displayError = error ?? sessionError;
   const activeData =
     data &&
@@ -390,8 +391,8 @@ export function App() {
               <CornerFlourishes variant="gold" />
               <p className="state-copy">
                 {isPreviewMode
-                  ? `Loading preview song #${previewRank}…`
-                  : "Tuning in to the Top 2000 schedule…"}
+                  ? t.app.loadingPreview(previewRank)
+                  : t.app.loadingSchedule}
               </p>
             </section>
           )}
@@ -440,7 +441,7 @@ export function App() {
 
         <footer className="app-footer">
           <OrnamentalDivider variant="muted" className="footer-divider" />
-          <span>Synced with server schedule · Local time zone: {localTz}</span>
+          <span>{t.app.footer(localTz)}</span>
         </footer>
       </main>
 

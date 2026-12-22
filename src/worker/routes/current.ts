@@ -4,6 +4,7 @@ import type {
   CurrentSongResponse,
   CurrentSource,
   Difficulty,
+  Language,
   LiveMeta,
   MatchMethod,
   PlayerAttempt,
@@ -12,8 +13,10 @@ import type {
   UpcomingSong,
 } from "../../shared/types.ts";
 import type { AppBindings, AppDeps } from "../types.ts";
+import type { AiJudgeBinding } from "../services/ai-judge.ts";
 import { LIVE_CACHE_TTL_SEC, resolveLiveSong } from "../services/live-feed.ts";
-import { parseDemoParam } from "../utils/params.ts";
+import { getOrTranslateSongTrivia } from "../services/translator.ts";
+import { parseDemoParam, parseLangParam } from "../utils/params.ts";
 
 interface SongRow {
   rank: number;
@@ -32,6 +35,7 @@ interface SongRow {
   difficulty: Difficulty;
   points: Points;
   question: string;
+  answer: string;
 }
 
 interface UpcomingSongRow {
@@ -59,12 +63,12 @@ interface BroadcastBoundsRow {
   end_utc: number | null;
 }
 
-const PUBLIC_SONG_COLUMNS = `
+const SONG_INTERNAL_COLUMNS = `
   rank, artist, title, year,
   date_cet, time_slot_cet, date_eet, time_slot_eet,
   slot_start_utc, slot_end_utc, duration_sec,
   estimated_start_utc, estimated_end_utc,
-  difficulty, points, question
+  difficulty, points, question, answer
 `;
 
 const UPCOMING_SONG_COLUMNS = `
@@ -178,6 +182,8 @@ function parseAtParam(
 
 async function buildPlayingResponse(params: {
   db: D1Database;
+  ai: AiJudgeBinding | undefined;
+  lang: Language;
   row: SongRow;
   upcomingRow: UpcomingSongRow | null;
   source: CurrentSource;
@@ -196,8 +202,29 @@ async function buildPlayingResponse(params: {
     params.isDemoInt,
   );
   const song = toPublicSong(params.row);
-  if (attempt !== null && officialAnswer !== null) {
-    song.officialAnswer = officialAnswer;
+  let resolvedAnswer = officialAnswer ?? params.row.answer;
+
+  if (params.lang === "nl") {
+    const localized = await getOrTranslateSongTrivia({
+      db: params.db,
+      ai: params.ai,
+      songRank: params.row.rank,
+      lang: params.lang,
+      artist: params.row.artist,
+      title: params.row.title,
+      question: params.row.question,
+      answer: params.row.answer,
+      nowSec: params.serverTimeUtc,
+    });
+    song.question = localized.question;
+    if (localized.translated) {
+      resolvedAnswer = localized.answer;
+    }
+  }
+
+  // Never expose officialAnswer (English or Dutch) unless the player already attempted this song.
+  if (attempt !== null && resolvedAnswer) {
+    song.officialAnswer = resolvedAnswer;
   }
 
   return {
@@ -243,6 +270,12 @@ export function createCurrentRoute(deps: AppDeps = {}) {
       return c.json({ error: parsedDemo.error }, 400);
     }
 
+    const parsedLang = parseLangParam(c.req.query("lang"));
+    if (!parsedLang.ok) {
+      return c.json({ error: parsedLang.error }, 400);
+    }
+    const lang = parsedLang.lang;
+
     const rawAt = c.req.query("at");
     const hasExplicitAt = Boolean(rawAt && rawAt.trim() !== "");
     const parsed = parseAtParam(rawAt, now);
@@ -273,7 +306,7 @@ export function createCurrentRoute(deps: AppDeps = {}) {
 
       const previewRow = await db
         .prepare(
-          `SELECT ${PUBLIC_SONG_COLUMNS} FROM songs WHERE rank = ?1 LIMIT 1`,
+          `SELECT ${SONG_INTERNAL_COLUMNS} FROM songs WHERE rank = ?1 LIMIT 1`,
         )
         .bind(parsedRank.rank)
         .first<SongRow>();
@@ -295,6 +328,8 @@ export function createCurrentRoute(deps: AppDeps = {}) {
       return c.json(
         await buildPlayingResponse({
           db,
+          ai: c.env.AI,
+          lang,
           row: previewRow,
           upcomingRow,
           source: "preview",
@@ -370,7 +405,7 @@ export function createCurrentRoute(deps: AppDeps = {}) {
       if (liveResult.matched) {
         const liveRow = await db
           .prepare(
-            `SELECT ${PUBLIC_SONG_COLUMNS} FROM songs WHERE rank = ?1 LIMIT 1`,
+            `SELECT ${SONG_INTERNAL_COLUMNS} FROM songs WHERE rank = ?1 LIMIT 1`,
           )
           .bind(liveResult.rank)
           .first<SongRow>();
@@ -394,6 +429,8 @@ export function createCurrentRoute(deps: AppDeps = {}) {
           return c.json(
             await buildPlayingResponse({
               db,
+              ai: c.env.AI,
+              lang,
               row: liveRow,
               upcomingRow,
               source: "live",
@@ -412,7 +449,7 @@ export function createCurrentRoute(deps: AppDeps = {}) {
 
     const activeRow = await db
       .prepare(
-        `SELECT ${PUBLIC_SONG_COLUMNS} FROM songs
+        `SELECT ${SONG_INTERNAL_COLUMNS} FROM songs
          WHERE estimated_start_utc <= ?1 AND ?1 < estimated_end_utc
          ORDER BY estimated_start_utc DESC, rank DESC
          LIMIT 1`,
@@ -434,6 +471,8 @@ export function createCurrentRoute(deps: AppDeps = {}) {
       return c.json(
         await buildPlayingResponse({
           db,
+          ai: c.env.AI,
+          lang,
           row: activeRow,
           upcomingRow,
           source: "schedule",

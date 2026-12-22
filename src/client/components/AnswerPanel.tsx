@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
+import { MAX_ANSWER_LENGTH } from "../../shared/constants.ts";
 import type {
-  MatchMethod,
   PlayerAttempt,
   SubmitAnswerResponse,
 } from "../../shared/types.ts";
 import { ApiError, submitAnswer } from "../api.ts";
+import { useI18n } from "../i18n/context.tsx";
+import { translateApiError } from "../i18n/translations.ts";
 
 interface AnswerPanelProps {
   songRank: number;
@@ -22,21 +24,6 @@ interface AnswerPanelProps {
   onRefreshCurrent: () => void;
 }
 
-function matchMethodLabel(method: MatchMethod): string | null {
-  switch (method) {
-    case "variant":
-      return "Matched accepted variant";
-    case "fuzzy":
-      return "Accepted close spelling";
-    case "partial":
-      return "Accepted partial name";
-    case "ai":
-      return "Verified by AI judge";
-    default:
-      return null;
-  }
-}
-
 export function AnswerPanel({
   songRank,
   points,
@@ -47,6 +34,7 @@ export function AnswerPanel({
   onSubmitted,
   onRefreshCurrent,
 }: AnswerPanelProps) {
+  const { lang, t } = useI18n();
   const [answerText, setAnswerText] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -59,8 +47,10 @@ export function AnswerPanel({
 
   if (attempt !== null) {
     const methodHint = attempt.isCorrect
-      ? matchMethodLabel(attempt.matchMethod)
+      ? (t.answer.matchMethods[attempt.matchMethod] ?? null)
       : null;
+    const awardedUnit =
+      attempt.pointsAwarded === 1 ? t.common.ptSingular : t.common.ptPlural;
 
     return (
       <div
@@ -105,42 +95,42 @@ export function AnswerPanel({
               </svg>
             )}
             {attempt.isCorrect
-              ? `Correct! +${attempt.pointsAwarded} ${
-                  attempt.pointsAwarded === 1 ? "pt" : "pts"
-                }`
-              : "Not quite · 0 pts"}
+              ? t.answer.correctBadge(attempt.pointsAwarded, awardedUnit)
+              : t.answer.wrongBadge}
           </span>
           {methodHint && <span className="answer-match-hint">{methodHint}</span>}
         </div>
 
         <p className="answer-detail">
-          <span className="answer-detail-label">Your answer:</span>{" "}
+          <span className="answer-detail-label">{t.answer.yourAnswerLabel}</span>{" "}
           <span>{attempt.submittedText}</span>
         </p>
 
         {officialAnswer !== undefined && (
           <p className="answer-detail answer-official">
-            <span className="answer-detail-label">Official answer:</span>{" "}
+            <span className="answer-detail-label">
+              {t.answer.officialAnswerLabel}
+            </span>{" "}
             <strong>{officialAnswer}</strong>
           </p>
         )}
 
-        <p className="answer-locked-note">
-          Attempt locked for this song (1 attempt per song).
-        </p>
+        <p className="answer-locked-note">{t.answer.lockedNote}</p>
       </div>
     );
   }
+
+  const pointsUnit = points === 1 ? t.common.ptSingular : t.common.ptPlural;
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const trimmed = answerText.trim();
     if (!playerId) {
-      setError("Set your display name to submit an answer.");
+      setError(t.answer.needNameError);
       return;
     }
     if (trimmed.length === 0) {
-      setError("Please enter an answer before submitting.");
+      setError(t.answer.emptyError);
       return;
     }
 
@@ -153,16 +143,18 @@ export function AnswerPanel({
         songRank,
         answer: trimmed,
         isDemo,
+        lang,
       });
       onSubmitted(songRank, trimmed, response);
     } catch (err) {
+      const message = translateApiError(t, err, t.answer.submitError, {
+        answer: MAX_ANSWER_LENGTH,
+      });
       if (err instanceof ApiError && err.status === 409) {
-        setError(err.message);
+        setError(message);
         onRefreshCurrent();
       } else {
-        setError(
-          err instanceof Error ? err.message : "Could not submit your answer",
-        );
+        setError(message);
       }
     } finally {
       setSubmitting(false);
@@ -172,7 +164,7 @@ export function AnswerPanel({
   return (
     <form className="answer-form" onSubmit={(e) => void handleSubmit(e)}>
       <label className="field-label" htmlFor="quiz-answer-input">
-        Your Answer ({points} {points === 1 ? "pt" : "pts"})
+        {t.answer.inputLabel(points, pointsUnit)}
       </label>
       <div className="answer-input-row">
         <input
@@ -184,7 +176,7 @@ export function AnswerPanel({
             setAnswerText(e.target.value);
             if (error) setError(null);
           }}
-          placeholder="Type your answer…"
+          placeholder={t.answer.placeholder}
           autoComplete="off"
           disabled={submitting || !playerId}
         />
@@ -193,10 +185,10 @@ export function AnswerPanel({
           className="btn-primary answer-submit-btn"
           disabled={submitting || !playerId || answerText.trim().length === 0}
         >
-          {submitting ? "Checking…" : "Submit"}
+          {submitting ? t.answer.submitting : t.answer.submit}
         </button>
       </div>
-      <p className="answer-hint">One attempt per song — make it count!</p>
+      <p className="answer-hint">{t.answer.hint}</p>
       {error && (
         <p className="field-error" role="alert">
           {error}

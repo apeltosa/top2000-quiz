@@ -1,5 +1,6 @@
 import type {
   CurrentSongResponse,
+  Language,
   LeaderboardResponse,
   PlayerResponse,
   SubmitAnswerResponse,
@@ -7,26 +8,35 @@ import type {
 
 export class ApiError extends Error {
   readonly status: number;
+  readonly code?: string;
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, code?: string) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.code = code;
   }
 }
 
 async function readJsonOrThrow<T>(response: Response): Promise<T> {
   if (!response.ok) {
     let message = `Request failed (${response.status})`;
+    let code: string | undefined;
     try {
-      const payload = (await response.json()) as { error?: string };
+      const payload = (await response.json()) as {
+        error?: string;
+        code?: string;
+      };
       if (typeof payload.error === "string" && payload.error.length > 0) {
         message = payload.error;
+      }
+      if (typeof payload.code === "string" && payload.code.length > 0) {
+        code = payload.code;
       }
     } catch {
       // Keep default status message when error body is not JSON
     }
-    throw new ApiError(message, response.status);
+    throw new ApiError(message, response.status, code);
   }
 
   return (await response.json()) as T;
@@ -37,6 +47,7 @@ export interface FetchCurrentOptions {
   playerId?: string | null;
   isDemo?: boolean;
   rank?: number | null;
+  lang?: Language;
   signal?: AbortSignal;
 }
 
@@ -55,6 +66,9 @@ export async function fetchCurrentSong(
   if (options.playerId) {
     params.set("playerId", options.playerId);
   }
+  if (options.lang) {
+    params.set("lang", options.lang);
+  }
 
   const query = params.toString();
   const url = query ? `/api/current?${query}` : "/api/current";
@@ -72,6 +86,7 @@ export interface SubmitAnswerOptions {
   songRank: number;
   answer: string;
   isDemo?: boolean;
+  lang?: Language;
   signal?: AbortSignal;
 }
 
@@ -89,6 +104,7 @@ export async function submitAnswer(
       songRank: options.songRank,
       answer: options.answer,
       isDemo: options.isDemo ?? false,
+      ...(options.lang ? { lang: options.lang } : {}),
     }),
     signal: options.signal,
   });

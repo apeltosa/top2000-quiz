@@ -20,7 +20,10 @@ function toPlayerResponse(row: PlayerRow): PlayerResponse {
 
 async function parseDisplayNameBody(
   req: { json: () => Promise<unknown> },
-): Promise<{ ok: true; displayName: string } | { ok: false; error: string }> {
+): Promise<
+  | { ok: true; displayName: string }
+  | { ok: false; error: string; code?: string }
+> {
   let payload: unknown;
   try {
     payload = await req.json();
@@ -29,23 +32,36 @@ async function parseDisplayNameBody(
   }
 
   if (!isRecord(payload)) {
-    return { ok: false, error: "Display name is required" };
+    return {
+      ok: false,
+      error: "Display name is required",
+      code: "DISPLAY_NAME_EMPTY",
+    };
   }
 
   const rawName = payload.displayName;
   if (typeof rawName !== "string") {
-    return { ok: false, error: "Display name is required" };
+    return {
+      ok: false,
+      error: "Display name is required",
+      code: "DISPLAY_NAME_EMPTY",
+    };
   }
 
   const displayName = rawName.trim();
   if (displayName.length === 0) {
-    return { ok: false, error: "Display name cannot be empty" };
+    return {
+      ok: false,
+      error: "Display name cannot be empty",
+      code: "DISPLAY_NAME_EMPTY",
+    };
   }
 
   if (displayName.length > MAX_DISPLAY_NAME_LENGTH) {
     return {
       ok: false,
       error: `Display name must be ${MAX_DISPLAY_NAME_LENGTH} characters or fewer`,
+      code: "DISPLAY_NAME_TOO_LONG",
     };
   }
 
@@ -59,7 +75,12 @@ export function createPlayersRoute(deps: AppDeps = {}) {
   route.post("/", async (c) => {
     const parsed = await parseDisplayNameBody(c.req);
     if (!parsed.ok) {
-      return c.json({ error: parsed.error }, 400);
+      return c.json(
+        parsed.code
+          ? { error: parsed.error, code: parsed.code }
+          : { error: parsed.error },
+        400,
+      );
     }
 
     const { displayName } = parsed;
@@ -85,7 +106,10 @@ export function createPlayersRoute(deps: AppDeps = {}) {
       .first<PlayerRow>();
 
     if (!row) {
-      return c.json({ error: "Player not found" }, 404);
+      return c.json(
+        { error: "Player not found", code: "PLAYER_NOT_FOUND" },
+        404,
+      );
     }
 
     return c.json(toPlayerResponse(row));
@@ -94,7 +118,12 @@ export function createPlayersRoute(deps: AppDeps = {}) {
   route.patch("/:id", async (c) => {
     const parsed = await parseDisplayNameBody(c.req);
     if (!parsed.ok) {
-      return c.json({ error: parsed.error }, 400);
+      return c.json(
+        parsed.code
+          ? { error: parsed.error, code: parsed.code }
+          : { error: parsed.error },
+        400,
+      );
     }
 
     const id = c.req.param("id");
@@ -108,7 +137,10 @@ export function createPlayersRoute(deps: AppDeps = {}) {
       .first<PlayerRow>();
 
     if (!row) {
-      return c.json({ error: "Player not found" }, 404);
+      return c.json(
+        { error: "Player not found", code: "PLAYER_NOT_FOUND" },
+        404,
+      );
     }
 
     return c.json(toPlayerResponse(row));

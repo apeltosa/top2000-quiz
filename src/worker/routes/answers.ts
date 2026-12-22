@@ -8,6 +8,7 @@ import {
 import { isRecord } from "../../shared/guards.ts";
 import type {
   Difficulty,
+  Language,
   PlayerTotals,
   Points,
   SubmitAnswerResponse,
@@ -18,12 +19,19 @@ import {
   judgeAnswerWithAi,
 } from "../services/ai-judge.ts";
 import { isLiveCacheMatchedForSong } from "../services/live-feed.ts";
+import {
+  getCachedSongTranslation,
+  getOrTranslateSongTrivia,
+  type SongTranslation,
+} from "../services/translator.ts";
 import type { AppBindings, AppDeps } from "../types.ts";
 
 export { ANSWER_GRACE_PERIOD_SEC };
 
 interface SongGradingRow {
   rank: number;
+  artist: string;
+  title: string;
   estimated_start_utc: number;
   estimated_end_utc: number;
   difficulty: Difficulty;
@@ -46,11 +54,14 @@ interface ParsedSubmitBody {
   songRank: number;
   answer: string;
   isDemo: boolean;
+  lang: Language;
 }
 
 async function parseSubmitBody(req: {
   json: () => Promise<unknown>;
-}): Promise<{ ok: true; data: ParsedSubmitBody } | { ok: false; error: string }> {
+}): Promise<
+  { ok: true; data: ParsedSubmitBody } | { ok: false; error: string; code?: string }
+> {
   let payload: unknown;
   try {
     payload = await req.json();
@@ -85,7 +96,11 @@ async function parseSubmitBody(req: {
   }
 
   if (typeof record.answer !== "string" || record.answer.trim() === "") {
-    return { ok: false, error: "Answer cannot be empty" };
+    return {
+      ok: false,
+      error: "Answer cannot be empty",
+      code: "ANSWER_EMPTY",
+    };
   }
 
   const answer = record.answer.trim();
@@ -93,6 +108,7 @@ async function parseSubmitBody(req: {
     return {
       ok: false,
       error: `Answer must be ${MAX_ANSWER_LENGTH} characters or fewer`,
+      code: "ANSWER_TOO_LONG",
     };
   }
 
@@ -104,6 +120,19 @@ async function parseSubmitBody(req: {
     isDemo = record.isDemo;
   }
 
+  let lang: Language = "en";
+  if (record.lang !== undefined) {
+    if (typeof record.lang !== "string") {
+      return { ok: false, error: "lang must be en or nl" };
+    }
+    const normalizedLang = record.lang.trim().toLowerCase();
+    if (normalizedLang === "en" || normalizedLang === "nl") {
+      lang = normalizedLang;
+    } else {
+      return { ok: false, error: "lang must be en or nl" };
+    }
+  }
+
   return {
     ok: true,
     data: {
@@ -111,6 +140,7 @@ async function parseSubmitBody(req: {
       songRank: record.songRank,
       answer,
       isDemo,
+      lang,
     },
   };
 }
@@ -160,10 +190,15 @@ export function createAnswersRoute(deps: AppDeps = {}) {
   route.post("/", async (c) => {
     const parsed = await parseSubmitBody(c.req);
     if (!parsed.ok) {
-      return c.json({ error: parsed.error }, 400);
+      return c.json(
+        parsed.code
+          ? { error: parsed.error, code: parsed.code }
+          : { error: parsed.error },
+        400,
+      );
     }
 
-    const { playerId, songRank, answer, isDemo } = parsed.data;
+    const { playerId, songRank, answer, isDemo, lang } = parsed.data;
     const isDemoInt: 0 | 1 = isDemo ? 1 : 0;
     const submittedAt = Math.floor(now().getTime() / 1000);
     const db = c.env.DB;
@@ -174,12 +209,15 @@ export function createAnswersRoute(deps: AppDeps = {}) {
       .first<{ id: string }>();
 
     if (!player) {
-      return c.json({ error: "Player not found" }, 404);
+      return c.json(
+        { error: "Player not found", code: "PLAYER_NOT_FOUND" },
+        404,
+      );
     }
 
     const song = await db
       .prepare(
-        `SELECT rank, estimated_start_utc, estimated_end_utc, difficulty, points, question, answer
+        `SELECT rank, artist, title, estimated_start_utc, estimated_end_utc, difficulty, points, question, answer
          FROM songs
          WHERE rank = ?1`,
       )
@@ -187,7 +225,7 @@ export function createAnswersRoute(deps: AppDeps = {}) {
       .first<SongGradingRow>();
 
     if (!song) {
-      return c.json({ error: "Song not found" }, 404);
+      return c.json({ error: "Song not found", code: "SONG_NOT_FOUND" }, 404);
     }
 
     const existing = await db
@@ -201,7 +239,10 @@ export function createAnswersRoute(deps: AppDeps = {}) {
 
     if (existing) {
       return c.json(
-        { error: "You have already submitted an answer for this song" },
+        {
+          error: "You have already submitted an answer for this song",
+          code: "ALREADY_SUBMITTED",
+        },
         409,
       );
     }
@@ -215,26 +256,66 @@ export function createAnswersRoute(deps: AppDeps = {}) {
       );
       if (!matchedLive) {
         if (submittedAt < song.estimated_start_utc) {
-          return c.json({ error: "This song has not started yet" }, 409);
+          return c.json(
+            {
+              error: "This song has not started yet",
+              code: "SONG_NOT_STARTED",
+            },
+            409,
+          );
         }
         if (submittedAt > song.estimated_end_utc + ANSWER_GRACE_PERIOD_SEC) {
           return c.json(
-            { error: "Submission window for this song has closed" },
+            {
+              error: "Submission window for this song has closed",
+              code: "SUBMISSION_WINDOW_CLOSED",
+            },
             409,
           );
         }
       }
     }
 
-    const stage1Grade = gradeAnswer(answer, song.answer);
-    let isCorrect = stage1Grade.isCorrect;
-    let matchMethod: SubmitAnswerResponse["matchMethod"] =
-      stage1Grade.matchMethod;
+    let nlTranslation: SongTranslation | null = null;
+    if (lang === "nl") {
+      const resolved = await getOrTranslateSongTrivia({
+        db,
+        ai: c.env.AI,
+        songRank: song.rank,
+        lang: "nl",
+        artist: song.artist,
+        title: song.title,
+        question: song.question,
+        answer: song.answer,
+        nowSec: submittedAt,
+      });
+      if (resolved.translated) {
+        nlTranslation = {
+          question: resolved.question,
+          answer: resolved.answer,
+        };
+      }
+    } else {
+      nlTranslation = await getCachedSongTranslation(db, song.rank, "nl");
+    }
+
+    const stage1En = gradeAnswer(answer, song.answer);
+    let isCorrect = stage1En.isCorrect;
+    let matchMethod: SubmitAnswerResponse["matchMethod"] = stage1En.matchMethod;
+
+    if (!isCorrect && nlTranslation) {
+      const stage1Nl = gradeAnswer(answer, nlTranslation.answer);
+      if (stage1Nl.isCorrect) {
+        isCorrect = true;
+        matchMethod = stage1Nl.matchMethod;
+      }
+    }
 
     if (!isCorrect && isEligibleForAiJudge(answer)) {
       const aiAccepted = await judgeAnswerWithAi(c.env.AI, {
         question: song.question,
         officialAnswer: song.answer,
+        ...(nlTranslation ? { officialAnswerNl: nlTranslation.answer } : {}),
         playerAnswer: answer,
       });
       if (aiAccepted) {
@@ -242,6 +323,9 @@ export function createAnswersRoute(deps: AppDeps = {}) {
         matchMethod = "ai";
       }
     }
+
+    const officialAnswer =
+      lang === "nl" && nlTranslation ? nlTranslation.answer : song.answer;
 
     const isCorrectInt = isCorrect ? 1 : 0;
     const pointsAwarded = isCorrect ? song.points : 0;
@@ -269,7 +353,10 @@ export function createAnswersRoute(deps: AppDeps = {}) {
     } catch (err) {
       if (isUniqueConstraintError(err)) {
         return c.json(
-          { error: "You have already submitted an answer for this song" },
+          {
+            error: "You have already submitted an answer for this song",
+            code: "ALREADY_SUBMITTED",
+          },
           409,
         );
       }
@@ -281,7 +368,7 @@ export function createAnswersRoute(deps: AppDeps = {}) {
     const response: SubmitAnswerResponse = {
       isCorrect,
       pointsAwarded,
-      officialAnswer: song.answer,
+      officialAnswer,
       matchMethod,
       submittedAt,
       playerTotals,
