@@ -11,6 +11,7 @@ interface BroadcastStateProps {
   nowUtcSec: number;
   nextEventUtc: number | null;
   upcomingSong: UpcomingSong | null;
+  onEnterPreview?: () => void;
 }
 
 export function BroadcastState({
@@ -18,6 +19,7 @@ export function BroadcastState({
   nowUtcSec,
   nextEventUtc,
   upcomingSong,
+  onEnterPreview,
 }: BroadcastStateProps) {
   const remainingSec = nextEventUtc !== null ? nextEventUtc - nowUtcSec : null;
 
@@ -71,6 +73,22 @@ export function BroadcastState({
               {upcomingSong.year} · {upcomingSong.difficulty} ({upcomingSong.points}{" "}
               {upcomingSong.points === 1 ? "pt" : "pts"})
             </p>
+          </div>
+        )}
+
+        {onEnterPreview && (
+          <div className="preview-cta-box">
+            <p className="preview-cta-copy">
+              Want to explore the playlist early? Jump to any rank from #2000 to #1
+              with isolated demo scoring.
+            </p>
+            <button
+              type="button"
+              className="preview-cta-btn"
+              onClick={onEnterPreview}
+            >
+              Try Preview Mode
+            </button>
           </div>
         )}
       </section>
