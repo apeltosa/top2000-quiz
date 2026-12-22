@@ -1044,6 +1044,31 @@ describe("gradeAnswer edge cases (2026 CSV)", () => {
     { official: "Rock Band", submitted: "band", isCorrect: false, matchMethod: "none" },
     { official: "Young Woman", submitted: "woman", isCorrect: false, matchMethod: "none" },
     { official: "Two Days", submitted: "days", isCorrect: false, matchMethod: "none" },
+    // Phonetic ph <-> f matching in fuzzy step
+    {
+      official: "Saxophone (played by Curtis Amy)",
+      submitted: "Saxofone",
+      isCorrect: true,
+      matchMethod: "fuzzy",
+    },
+    {
+      official: "Saxophone (played by Curtis Amy)",
+      submitted: "saxofon",
+      isCorrect: true,
+      matchMethod: "fuzzy",
+    },
+    {
+      official: "Saxophone (played by Curtis Amy)",
+      submitted: "Trumpet",
+      isCorrect: false,
+      matchMethod: "none",
+    },
+    {
+      official: "Saxophone (played by Curtis Amy)",
+      submitted: "Piano",
+      isCorrect: false,
+      matchMethod: "none",
+    },
     // Oversized strings fail safely instead of crashing
     { official: "Moscow", submitted: "x".repeat(400), isCorrect: false, matchMethod: "none" },
     // Short garbage rejected
