@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_SONG_DURATION_SEC,
   DEFAULT_TALK_GAP_SEC,
+  HOUR_SECONDS,
   buildSchedule,
+  createDurationLookup,
   escapeSqlString,
   generateSeedSql,
   parseCetSlotToUtc,
@@ -187,5 +189,110 @@ describe("buildSchedule", () => {
     expect(sql).toContain("'The Devil''s Son'");
     expect(sql).toContain("'What''s the album?'");
     expect(sql).toContain("INSERT OR REPLACE INTO songs");
+  });
+
+  it("uses enriched durations with 230s fallback, 15s talk gaps, and leaves trailing intermission when under 3600s", () => {
+    const songs = [
+      makeSong({ rank: 2000, title: "Touch Me" }),
+      makeSong({ rank: 1999, title: "Nathalie" }),
+      makeSong({ rank: 1998, title: "Missing Duration" }),
+      makeSong({ rank: 1997, title: "Bad Duration" }),
+    ];
+
+    const durations = new Map<number, number>([
+      [2000, 190],
+      [1999, 247],
+      [1997, 0],
+    ]);
+
+    const scheduled = buildSchedule(songs, {
+      durationLookup: (song) => durations.get(song.rank),
+      talkGapSec: 15,
+    });
+
+    const slotStart = Date.UTC(2026, 11, 24, 23, 0, 0) / 1000;
+    const slotEnd = slotStart + HOUR_SECONDS;
+
+    expect(scheduled.map((s) => s.durationSec)).toEqual([190, 247, 230, 230]);
+    expect(scheduled[0]?.estimatedStartUtc).toBe(slotStart);
+    expect(scheduled[0]?.estimatedEndUtc).toBe(slotStart + 190);
+    expect(scheduled[1]?.estimatedStartUtc).toBe(slotStart + 190 + 15);
+    expect(scheduled[1]?.estimatedEndUtc).toBe(slotStart + 190 + 15 + 247);
+    expect(scheduled[2]?.estimatedStartUtc).toBe(slotStart + 190 + 15 + 247 + 15);
+    expect(scheduled[3]?.estimatedEndUtc).toBe(
+      slotStart + 190 + 247 + 230 + 230 + 3 * 15,
+    );
+    // Trailing intermission window
+    expect(slotEnd - scheduled[3]!.estimatedEndUtc).toBe(
+      HOUR_SECONDS - (190 + 247 + 230 + 230 + 45),
+    );
+
+    const sql = generateSeedSql(scheduled);
+    expect(sql).toContain(`, 190, ${slotStart}, ${slotStart + 190},`);
+  });
+
+  it("does not scale when total durations plus gaps equal exactly 3600s", () => {
+    // 3 songs: 1190 + 15 + 1190 + 15 + 1190 = 3600
+    const songs = [
+      makeSong({ rank: 300 }),
+      makeSong({ rank: 299 }),
+      makeSong({ rank: 298 }),
+    ];
+
+    const scheduled = buildSchedule(songs, {
+      durationLookup: () => 1190,
+      talkGapSec: 15,
+    });
+
+    expect(scheduled.map((s) => s.durationSec)).toEqual([1190, 1190, 1190]);
+    expect(scheduled[1]!.estimatedStartUtc - scheduled[0]!.estimatedEndUtc).toBe(
+      15,
+    );
+    expect(scheduled[2]!.estimatedEndUtc).toBe(scheduled[2]!.slotEndUtc);
+  });
+
+  it("supports configurable talk gap and scales both durations and gaps proportionally above 3600s", () => {
+    // 10 songs * 400s + 9 * 20s = 4180s > 3600s
+    const songs: RawCsvSong[] = Array.from({ length: 10 }, (_, i) =>
+      makeSong({
+        rank: 500 - i,
+      }),
+    );
+
+    const scheduled = buildSchedule(songs, {
+      durationLookup: () => 400,
+      talkGapSec: 20,
+    });
+
+    const expectedScale = 3600 / 4180;
+    const expectedDuration = Math.floor(400 * expectedScale);
+    const expectedGap = Math.floor(20 * expectedScale);
+
+    expect(scheduled[0]?.durationSec).toBe(expectedDuration);
+    expect(scheduled[1]!.estimatedStartUtc - scheduled[0]!.estimatedEndUtc).toBe(
+      expectedGap,
+    );
+    expect(scheduled[scheduled.length - 1]!.estimatedEndUtc).toBeLessThanOrEqual(
+      scheduled[0]!.slotEndUtc,
+    );
+  });
+});
+
+describe("createDurationLookup", () => {
+  it("reads checkpoint entries, clamps outliers to 90-900s, and falls back to undefined for missing/invalid ranks", () => {
+    const lookup = createDurationLookup({
+      "2000": { durationSec: 190 },
+      "1999": { durationSec: 30 },
+      "1998": { durationSec: 1400 },
+      "1997": { durationSec: Number.NaN },
+      "1996": { durationSec: -10 },
+    });
+
+    expect(lookup(makeSong({ rank: 2000 }))).toBe(190);
+    expect(lookup(makeSong({ rank: 1999 }))).toBe(90);
+    expect(lookup(makeSong({ rank: 1998 }))).toBe(900);
+    expect(lookup(makeSong({ rank: 1997 }))).toBeUndefined();
+    expect(lookup(makeSong({ rank: 1996 }))).toBeUndefined();
+    expect(lookup(makeSong({ rank: 1995 }))).toBeUndefined();
   });
 });

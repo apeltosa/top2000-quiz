@@ -316,6 +316,57 @@ describe("POST /api/answers & 1-attempt reveal", () => {
     expect(JSON.stringify(otherBody)).not.toContain("Saxophone");
   });
 
+  it("reveals locked attempt and officialAnswer on live-matched GET /api/current responses", async () => {
+    const song = songByRank(2000);
+    const activeTime = new Date((song.estimatedStartUtc + 30) * 1000);
+    const fetchLiveFeed: typeof fetch = async () =>
+      new Response(
+        JSON.stringify({
+          data: [{ artist: "The Doors", title: "Touch Me" }],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+
+    const app = createApp({ now: () => activeTime, fetchLiveFeed });
+    const player = await createTestPlayer(app, "LivePlayer");
+
+    const beforeRes = await app.request(
+      `/api/current?playerId=${player.id}`,
+      undefined,
+      env,
+      createExecutionContext(),
+    );
+    expect(beforeRes.status).toBe(200);
+    const beforeBody = (await beforeRes.json()) as CurrentSongResponse;
+    expect(beforeBody.source).toBe("live");
+    expect(beforeBody.song?.rank).toBe(2000);
+    expect(beforeBody.attempt).toBeNull();
+    expect("officialAnswer" in (beforeBody.song ?? {})).toBe(false);
+
+    const submitRes = await app.request(
+      "/api/answers",
+      postJson({ playerId: player.id, songRank: 2000, answer: "Saxophone" }),
+      env,
+      createExecutionContext(),
+    );
+    expect(submitRes.status).toBe(201);
+
+    const afterRes = await app.request(
+      `/api/current?playerId=${player.id}`,
+      undefined,
+      env,
+      createExecutionContext(),
+    );
+    expect(afterRes.status).toBe(200);
+    const afterBody = (await afterRes.json()) as CurrentSongResponse;
+    expect(afterBody.source).toBe("live");
+    expect(afterBody.attempt?.isCorrect).toBe(true);
+    expect(afterBody.attempt?.matchMethod).toBe("variant");
+    expect(afterBody.song?.officialAnswer).toBe(
+      "Saxophone (played by Curtis Amy)",
+    );
+  });
+
   it("enforces the 15-second grace window and rejects future or expired live submissions", async () => {
     const song = songByRank(2000);
     const playerRes = await createApp({

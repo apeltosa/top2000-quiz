@@ -244,6 +244,7 @@ export function App() {
             song={data.song}
             upcomingSong={data.upcomingSong}
             nowUtcSec={nowUtcSec}
+            source={data.source}
             playerId={player?.id ?? null}
             attempt={data.attempt}
             onAnswerSubmitted={handleAnswerSubmitted}

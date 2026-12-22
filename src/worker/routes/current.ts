@@ -9,6 +9,7 @@ import type {
   UpcomingSong,
 } from "../../shared/types.ts";
 import type { AppBindings, AppDeps } from "../types.ts";
+import { LIVE_CACHE_TTL_SEC, resolveLiveSong } from "../services/live-feed.ts";
 
 interface SongRow {
   rank: number;
@@ -176,7 +177,9 @@ export function createCurrentRoute(deps: AppDeps = {}) {
   const route = new Hono<{ Bindings: AppBindings }>();
 
   route.get("/", async (c) => {
-    const parsed = parseAtParam(c.req.query("at"), now);
+    const rawAt = c.req.query("at");
+    const hasExplicitAt = Boolean(rawAt && rawAt.trim() !== "");
+    const parsed = parseAtParam(rawAt, now);
     if (!parsed.ok) {
       return c.json({ error: parsed.error }, 400);
     }
@@ -246,6 +249,66 @@ export function createCurrentRoute(deps: AppDeps = {}) {
           attempt: null,
         };
         return c.json(response);
+      }
+
+      if (!hasExplicitAt) {
+        const liveResult = await resolveLiveSong({
+          db,
+          nowSec: serverTimeUtc,
+          feedUrl: c.env.NPO_LIVE_FEED_URL,
+          fetchFn: deps.fetchLiveFeed,
+        });
+
+        if (liveResult.matched) {
+          const liveRow = await db
+            .prepare(
+              `SELECT ${PUBLIC_SONG_COLUMNS} FROM songs WHERE rank = ?1 LIMIT 1`,
+            )
+            .bind(liveResult.rank)
+            .first<SongRow>();
+
+          if (liveRow) {
+            const upcomingRow = await db
+              .prepare(
+                `SELECT ${UPCOMING_SONG_COLUMNS} FROM songs
+                 WHERE estimated_start_utc >= ?1
+                 ORDER BY estimated_start_utc ASC, rank DESC
+                 LIMIT 1`,
+              )
+              .bind(liveRow.estimated_end_utc)
+              .first<UpcomingSongRow>();
+
+            const nextEventUtc =
+              liveRow.estimated_end_utc > serverTimeUtc
+                ? liveRow.estimated_end_utc
+                : serverTimeUtc + LIVE_CACHE_TTL_SEC;
+
+            const { attempt, officialAnswer } = await lookupAttempt(
+              db,
+              playerId,
+              liveRow.rank,
+              0,
+            );
+            const song = toPublicSong(liveRow);
+            if (attempt !== null && officialAnswer !== null) {
+              song.officialAnswer = officialAnswer;
+            }
+
+            const response: CurrentSongResponse = {
+              status: "playing",
+              source: "live",
+              serverTimeUtc,
+              broadcastStartUtc,
+              broadcastEndUtc,
+              song,
+              upcomingSong: upcomingRow ? toUpcomingSong(upcomingRow) : null,
+              nextEventUtc,
+              attempt,
+              liveMeta: liveResult.liveMeta,
+            };
+            return c.json(response);
+          }
+        }
       }
 
       const activeRow = await db

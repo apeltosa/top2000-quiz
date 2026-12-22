@@ -1,4 +1,5 @@
 import type {
+  CurrentSource,
   PlayerAttempt,
   PublicSong,
   SubmitAnswerResponse,
@@ -12,6 +13,7 @@ interface SongCardProps {
   song: PublicSong;
   upcomingSong: UpcomingSong | null;
   nowUtcSec: number;
+  source?: CurrentSource;
   playerId: string | null;
   attempt: PlayerAttempt | null;
   onAnswerSubmitted: (
@@ -22,10 +24,17 @@ interface SongCardProps {
   onRefreshCurrent: () => void;
 }
 
+const SOURCE_LABELS: Record<CurrentSource, string> = {
+  live: "Live · NPO Radio 2",
+  schedule: "Schedule Estimate",
+  preview: "Preview",
+};
+
 export function SongCard({
   song,
   upcomingSong,
   nowUtcSec,
+  source = "schedule",
   playerId,
   attempt,
   onAnswerSubmitted,
@@ -39,12 +48,19 @@ export function SongCard({
   const localSlot = formatSlotWindow(song.slotStartUtc, song.slotEndUtc);
   const elapsedSec = nowUtcSec - song.estimatedStartUtc;
   const difficultyClass = `difficulty-badge difficulty-${song.difficulty.toLowerCase()}`;
+  const sourceClass = `source-badge source-${source}`;
 
   return (
     <>
       <section className="card" aria-label="Active song trivia">
         <div className="song-meta-row">
-          <span className="rank-pill">#{song.rank}</span>
+          <div className="song-meta-left">
+            <span className="rank-pill">#{song.rank}</span>
+            <span className={sourceClass} aria-label={`Sync source: ${SOURCE_LABELS[source]}`}>
+              {source === "live" && <span className="source-dot" aria-hidden="true" />}
+              {SOURCE_LABELS[source]}
+            </span>
+          </div>
           <span className={difficultyClass}>
             {song.difficulty} · {song.points}{" "}
             {song.points === 1 ? "pt" : "pts"}
