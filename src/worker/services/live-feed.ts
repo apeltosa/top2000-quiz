@@ -453,14 +453,19 @@ async function loadAdjacentSlotCandidates(
   db: D1Database,
   nowSec: number,
 ): Promise<CandidateSongRow[]> {
+  const currentSlotStart =
+    Math.floor(nowSec / SLOT_NEIGHBOR_OFFSET_SEC) * SLOT_NEIGHBOR_OFFSET_SEC;
   const result = await db
     .prepare(
       `SELECT rank, artist, title, slot_start_utc, slot_end_utc, estimated_start_utc, estimated_end_utc
        FROM songs
-       WHERE slot_start_utc < ?1 + ?2 AND slot_end_utc > ?1 - ?2
+       WHERE slot_start_utc >= ?1 AND slot_start_utc <= ?2
        ORDER BY slot_start_utc ASC, rank DESC`,
     )
-    .bind(nowSec, SLOT_NEIGHBOR_OFFSET_SEC)
+    .bind(
+      currentSlotStart - SLOT_NEIGHBOR_OFFSET_SEC,
+      currentSlotStart + SLOT_NEIGHBOR_OFFSET_SEC,
+    )
     .all<CandidateSongRow>();
 
   return result.results ?? [];
