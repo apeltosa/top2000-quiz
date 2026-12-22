@@ -1,11 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { CurrentSongResponse } from "../shared/types.ts";
-import { fetchCurrentSong } from "./api.ts";
+import type { CurrentSongResponse, PlayerResponse } from "../shared/types.ts";
+import { ApiError, fetchCurrentSong, fetchPlayer } from "./api.ts";
 import { BroadcastState } from "./components/BroadcastState.tsx";
+import { Header } from "./components/Header.tsx";
+import { OnboardingModal } from "./components/OnboardingModal.tsx";
 import { SongCard } from "./components/SongCard.tsx";
+import {
+  clearStoredSession,
+  loadStoredSession,
+  saveStoredSession,
+} from "./utils/session.ts";
 import { getLocalTimeZoneName } from "./utils/time.ts";
 
 const POLL_INTERVAL_MS = 15_000;
+
+type SessionStatus = "loading" | "ready" | "onboarding";
 
 function readQueryAt(): string | null {
   try {
@@ -16,6 +25,9 @@ function readQueryAt(): string | null {
 }
 
 export function App() {
+  const [player, setPlayer] = useState<PlayerResponse | null>(null);
+  const [sessionStatus, setSessionStatus] = useState<SessionStatus>("loading");
+  const [sessionError, setSessionError] = useState<string | null>(null);
   const [data, setData] = useState<CurrentSongResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [clockOffsetSec, setClockOffsetSec] = useState(0);
@@ -24,6 +36,68 @@ export function App() {
   );
   const atParamRef = useRef<string | null>(readQueryAt());
   const refreshingEventRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const stored = loadStoredSession();
+    if (!stored) {
+      setSessionStatus("onboarding");
+      return;
+    }
+
+    const controller = new AbortController();
+    void (async () => {
+      try {
+        const verified = await fetchPlayer(stored.id, controller.signal);
+        saveStoredSession({
+          id: verified.id,
+          displayName: verified.displayName,
+        });
+        setPlayer(verified);
+        setSessionStatus("ready");
+        setSessionError(null);
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") {
+          return;
+        }
+        if (err instanceof ApiError && err.status === 404) {
+          clearStoredSession();
+          setPlayer(null);
+          setSessionStatus("onboarding");
+          setSessionError(null);
+          return;
+        }
+        // Preserve stored session on transient network/server errors
+        setPlayer({
+          id: stored.id,
+          displayName: stored.displayName,
+          createdAt: 0,
+        });
+        setSessionStatus("ready");
+        setSessionError(
+          err instanceof Error
+            ? err.message
+            : "Unable to verify player session",
+        );
+      }
+    })();
+
+    return () => {
+      controller.abort();
+    };
+  }, []);
+
+  const handlePlayerCreated = useCallback((created: PlayerResponse) => {
+    saveStoredSession({ id: created.id, displayName: created.displayName });
+    setPlayer(created);
+    setSessionStatus("ready");
+    setSessionError(null);
+  }, []);
+
+  const handlePlayerUpdated = useCallback((updated: PlayerResponse) => {
+    saveStoredSession({ id: updated.id, displayName: updated.displayName });
+    setPlayer(updated);
+    setSessionError(null);
+  }, []);
 
   const loadCurrent = useCallback(async (signal?: AbortSignal) => {
     try {
@@ -84,46 +158,53 @@ export function App() {
   }, [data, nowUtcSec, loadCurrent]);
 
   const localTz = getLocalTimeZoneName();
+  const displayError = error ?? sessionError;
 
   return (
-    <main className="app-shell">
-      <header className="app-header">
-        <p className="app-kicker">NPO Radio 2 · 2026</p>
-        <h1 className="app-title">Top 2000 Quiz</h1>
-      </header>
+    <>
+      <main
+        className="app-shell"
+        aria-hidden={sessionStatus === "onboarding" ? true : undefined}
+      >
+        <Header player={player} onPlayerUpdated={handlePlayerUpdated} />
 
-      {error && (
-        <div className="status-banner status-error" role="alert">
-          {error}
-        </div>
+        {displayError && (
+          <div className="status-banner status-error" role="alert">
+            {displayError}
+          </div>
+        )}
+
+        {!data && !displayError && (
+          <section className="card state-card" aria-busy="true">
+            <p className="state-copy">Tuning in to the Top 2000 schedule…</p>
+          </section>
+        )}
+
+        {data && data.status === "playing" && data.song && (
+          <SongCard
+            song={data.song}
+            upcomingSong={data.upcomingSong}
+            nowUtcSec={nowUtcSec}
+          />
+        )}
+
+        {data && data.status !== "playing" && (
+          <BroadcastState
+            status={data.status}
+            nowUtcSec={nowUtcSec}
+            nextEventUtc={data.nextEventUtc}
+            upcomingSong={data.upcomingSong}
+          />
+        )}
+
+        <footer className="app-footer">
+          Synced with server schedule · Local time zone: {localTz}
+        </footer>
+      </main>
+
+      {sessionStatus === "onboarding" && (
+        <OnboardingModal onCreated={handlePlayerCreated} />
       )}
-
-      {!data && !error && (
-        <section className="card state-card" aria-busy="true">
-          <p className="state-copy">Tuning in to the Top 2000 schedule…</p>
-        </section>
-      )}
-
-      {data && data.status === "playing" && data.song && (
-        <SongCard
-          song={data.song}
-          upcomingSong={data.upcomingSong}
-          nowUtcSec={nowUtcSec}
-        />
-      )}
-
-      {data && data.status !== "playing" && (
-        <BroadcastState
-          status={data.status}
-          nowUtcSec={nowUtcSec}
-          nextEventUtc={data.nextEventUtc}
-          upcomingSong={data.upcomingSong}
-        />
-      )}
-
-      <footer className="app-footer">
-        Synced with server schedule · Local time zone: {localTz}
-      </footer>
-    </main>
+    </>
   );
 }
