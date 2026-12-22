@@ -185,6 +185,7 @@ export function App() {
             song={data.song}
             upcomingSong={data.upcomingSong}
             nowUtcSec={nowUtcSec}
+            source={data.source}
           />
         )}
 
