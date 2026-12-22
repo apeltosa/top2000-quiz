@@ -184,9 +184,13 @@ describe("GET /api/current", () => {
     expect(countRow?.count).toBe(2000);
 
     const app = createApp();
-    // #1 Queen starts at 1798756360 (2026-12-31T22:32:40Z == 2027-01-01 00:32:40 EET)
+    // #1 Queen plays during the Dec 31 23:00-00:00 CET (2027-01-01 00:00-01:00 EET) rollover
+    const queenRow = await env.DB.prepare(
+      "SELECT estimated_start_utc FROM songs WHERE rank = 1",
+    ).first<{ estimated_start_utc: number }>();
+    expect(queenRow).not.toBeNull();
     const res = await app.request(
-      "/api/current?at=2026-12-31T22:33:00Z",
+      `/api/current?at=${queenRow!.estimated_start_utc + 10}`,
       undefined,
       env,
       createExecutionContext(),

@@ -18,7 +18,7 @@
     {
       "binding": "DB",
       "database_name": "top2000-quiz-db",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "7f15a53f-a120-42a1-bf6d-b609921bc506",
       "migrations_dir": "migrations"
     }
   ],
