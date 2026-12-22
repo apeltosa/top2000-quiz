@@ -433,11 +433,12 @@ describe("NPO Radio 2 live feed integration", () => {
     expect(fetchLiveFeed).not.toHaveBeenCalled();
   });
 
-  it("uses a strict upper bound at exact top-of-hour 00:00:00Z so boundary/next-plus slots are not matched", async () => {
+  it("matches +1 adjacent slot and rejects +2 slot at exact top-of-hour 00:00:00Z", async () => {
     // At exact 2026-12-25T00:00:00Z (01:00:00 CET):
-    // #1995 (02:00-03:00 CET) has slot_start_utc === 01:00:00Z === now + 3600 -> excluded by <
-    // #1994 (03:00-04:00 CET) has slot_start_utc === 02:00:00Z === now + 7200 -> excluded by <
-    const boundaryApp = createApp({
+    // current slot is 01:00-02:00 CET (00:00Z-01:00Z)
+    // +1 slot: #1995 (02:00-03:00 CET, slot_start_utc === 01:00:00Z) -> must MATCH
+    // +2 slot: #1994 (03:00-04:00 CET, slot_start_utc === 02:00:00Z) -> must NOT match
+    const plusOneApp = createApp({
       now: () => new Date("2026-12-25T00:00:00Z"),
       fetchLiveFeed: vi
         .fn<typeof fetch>()
@@ -445,11 +446,11 @@ describe("NPO Radio 2 live feed integration", () => {
           jsonResponse({ artist: "Smashing Pumpkins", title: "Disarm" }),
         ),
     });
-    const boundaryBody = (await (
-      await getCurrent(boundaryApp)
+    const plusOneBody = (await (
+      await getCurrent(plusOneApp)
     ).json()) as CurrentSongResponse;
-    expect(boundaryBody.source).toBe("schedule");
-    expect(boundaryBody.song?.rank).toBe(1998);
+    expect(plusOneBody.source).toBe("live");
+    expect(plusOneBody.song?.rank).toBe(1995);
 
     await env.DB.prepare("DELETE FROM live_cache").run();
     const plusTwoApp = createApp({
