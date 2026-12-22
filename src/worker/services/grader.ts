@@ -349,6 +349,10 @@ function matchesSignificantPartial(
   return false;
 }
 
+function foldPhonetic(input: string): string {
+  return input.replace(/ph/g, "f");
+}
+
 export function gradeAnswer(submitted: string, official: string): GradeResult {
   const normSubmitted = normalizeText(submitted);
   const normOfficial = normalizeText(official);
@@ -370,13 +374,18 @@ export function gradeAnswer(submitted: string, official: string): GradeResult {
 
   const allCandidates = [normOfficial, ...variants];
 
-  // 3. Fuzzy typo match via Damerau-Levenshtein similarity >= 0.80
+  // 3. Fuzzy typo match via Damerau-Levenshtein similarity >= 0.80 (with ph/f folding)
   if (normSubmitted.length >= MIN_FUZZY_LENGTH) {
+    const phoneticSubmitted = foldPhonetic(normSubmitted);
     for (const candidate of allCandidates) {
       if (candidate.length < MIN_FUZZY_LENGTH) {
         continue;
       }
-      if (similarityRatio(normSubmitted, candidate) >= FUZZY_THRESHOLD) {
+      if (
+        similarityRatio(normSubmitted, candidate) >= FUZZY_THRESHOLD ||
+        similarityRatio(phoneticSubmitted, foldPhonetic(candidate)) >=
+          FUZZY_THRESHOLD
+      ) {
         return { isCorrect: true, matchMethod: "fuzzy" };
       }
     }
