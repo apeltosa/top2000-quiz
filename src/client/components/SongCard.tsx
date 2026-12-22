@@ -1,14 +1,36 @@
-import type { PublicSong, UpcomingSong } from "../../shared/types.ts";
+import type {
+  PlayerAttempt,
+  PublicSong,
+  SubmitAnswerResponse,
+  UpcomingSong,
+} from "../../shared/types.ts";
 import { formatSlotWindow } from "../utils/time.ts";
+import { AnswerPanel } from "./AnswerPanel.tsx";
 import { ProgressBar } from "./ProgressBar.tsx";
 
 interface SongCardProps {
   song: PublicSong;
   upcomingSong: UpcomingSong | null;
   nowUtcSec: number;
+  playerId: string | null;
+  attempt: PlayerAttempt | null;
+  onAnswerSubmitted: (
+    songRank: number,
+    submittedText: string,
+    response: SubmitAnswerResponse,
+  ) => void;
+  onRefreshCurrent: () => void;
 }
 
-export function SongCard({ song, upcomingSong, nowUtcSec }: SongCardProps) {
+export function SongCard({
+  song,
+  upcomingSong,
+  nowUtcSec,
+  playerId,
+  attempt,
+  onAnswerSubmitted,
+  onRefreshCurrent,
+}: SongCardProps) {
   const cetSlot = formatSlotWindow(
     song.slotStartUtc,
     song.slotEndUtc,
@@ -51,6 +73,16 @@ export function SongCard({ song, upcomingSong, nowUtcSec }: SongCardProps) {
           <p className="question-label">Trivia Question</p>
           <p className="question-text">{song.question}</p>
         </div>
+
+        <AnswerPanel
+          songRank={song.rank}
+          points={song.points}
+          playerId={playerId}
+          attempt={attempt}
+          officialAnswer={song.officialAnswer}
+          onSubmitted={onAnswerSubmitted}
+          onRefreshCurrent={onRefreshCurrent}
+        />
       </section>
 
       {upcomingSong && (

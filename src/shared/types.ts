@@ -10,6 +10,14 @@ export type BroadcastStatus =
 
 export type CurrentSource = "live" | "schedule" | "preview";
 
+export type MatchMethod =
+  | "exact"
+  | "variant"
+  | "fuzzy"
+  | "partial"
+  | "ai"
+  | "none";
+
 export interface RawCsvSong {
   rank: number;
   artist: string;
@@ -70,7 +78,7 @@ export interface PlayerAttempt {
   submittedText: string;
   isCorrect: boolean;
   pointsAwarded: number;
-  matchMethod: string;
+  matchMethod: MatchMethod;
   submittedAt: number;
 }
 
@@ -113,7 +121,7 @@ export interface SubmitAnswerResponse {
   isCorrect: boolean;
   pointsAwarded: number;
   officialAnswer: string;
-  matchMethod: string;
+  matchMethod: MatchMethod;
   submittedAt: number;
   playerTotals: PlayerTotals;
 }

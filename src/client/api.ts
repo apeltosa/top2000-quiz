@@ -1,4 +1,8 @@
-import type { CurrentSongResponse, PlayerResponse } from "../shared/types.ts";
+import type {
+  CurrentSongResponse,
+  PlayerResponse,
+  SubmitAnswerResponse,
+} from "../shared/types.ts";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -29,6 +33,7 @@ async function readJsonOrThrow<T>(response: Response): Promise<T> {
 
 export interface FetchCurrentOptions {
   at?: string | null;
+  playerId?: string | null;
   signal?: AbortSignal;
 }
 
@@ -38,6 +43,9 @@ export async function fetchCurrentSong(
   const params = new URLSearchParams();
   if (options.at) {
     params.set("at", options.at);
+  }
+  if (options.playerId) {
+    params.set("playerId", options.playerId);
   }
 
   const query = params.toString();
@@ -49,6 +57,35 @@ export async function fetchCurrentSong(
   });
 
   return readJsonOrThrow<CurrentSongResponse>(response);
+}
+
+export interface SubmitAnswerOptions {
+  playerId: string;
+  songRank: number;
+  answer: string;
+  isDemo?: boolean;
+  signal?: AbortSignal;
+}
+
+export async function submitAnswer(
+  options: SubmitAnswerOptions,
+): Promise<SubmitAnswerResponse> {
+  const response = await fetch("/api/answers", {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      playerId: options.playerId,
+      songRank: options.songRank,
+      answer: options.answer,
+      isDemo: options.isDemo ?? false,
+    }),
+    signal: options.signal,
+  });
+
+  return readJsonOrThrow<SubmitAnswerResponse>(response);
 }
 
 export async function createPlayer(

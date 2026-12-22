@@ -2,6 +2,8 @@ import { Hono } from "hono";
 import type {
   CurrentSongResponse,
   Difficulty,
+  MatchMethod,
+  PlayerAttempt,
   Points,
   PublicSong,
   UpcomingSong,
@@ -37,6 +39,14 @@ interface UpcomingSongRow {
   estimated_start_utc: number;
   difficulty: Difficulty;
   points: Points;
+}
+
+interface AttemptRow {
+  submitted_text: string;
+  is_correct: number;
+  points_awarded: number;
+  match_method: MatchMethod;
+  submitted_at: number;
 }
 
 interface BroadcastBoundsRow {
@@ -93,6 +103,49 @@ function toUpcomingSong(row: UpcomingSongRow): UpcomingSong {
   };
 }
 
+async function lookupAttempt(
+  db: D1Database,
+  playerId: string | null,
+  songRank: number,
+  isDemoInt: 0 | 1,
+): Promise<{ attempt: PlayerAttempt | null; officialAnswer: string | null }> {
+  if (!playerId) {
+    return { attempt: null, officialAnswer: null };
+  }
+
+  const row = await db
+    .prepare(
+      `SELECT
+         a.submitted_text,
+         a.is_correct,
+         a.points_awarded,
+         a.match_method,
+         a.submitted_at,
+         s.answer AS official_answer
+       FROM answers a
+       INNER JOIN songs s ON s.rank = a.song_rank
+       WHERE a.player_id = ?1 AND a.song_rank = ?2 AND a.is_demo = ?3
+       LIMIT 1`,
+    )
+    .bind(playerId, songRank, isDemoInt)
+    .first<AttemptRow & { official_answer: string }>();
+
+  if (!row) {
+    return { attempt: null, officialAnswer: null };
+  }
+
+  return {
+    attempt: {
+      submittedText: row.submitted_text,
+      isCorrect: row.is_correct === 1,
+      pointsAwarded: row.points_awarded,
+      matchMethod: row.match_method,
+      submittedAt: row.submitted_at,
+    },
+    officialAnswer: row.official_answer,
+  };
+}
+
 function parseAtParam(
   raw: string | undefined,
   now: () => Date,
@@ -129,6 +182,9 @@ export function createCurrentRoute(deps: AppDeps = {}) {
     }
 
     const serverTimeUtc = parsed.epochSec;
+    const rawPlayerId = c.req.query("playerId");
+    const playerId =
+      rawPlayerId && rawPlayerId.trim() !== "" ? rawPlayerId.trim() : null;
     const db = c.env.DB;
 
     try {
@@ -213,16 +269,27 @@ export function createCurrentRoute(deps: AppDeps = {}) {
           .bind(activeRow.estimated_end_utc)
           .first<UpcomingSongRow>();
 
+        const { attempt, officialAnswer } = await lookupAttempt(
+          db,
+          playerId,
+          activeRow.rank,
+          0,
+        );
+        const song = toPublicSong(activeRow);
+        if (attempt !== null && officialAnswer !== null) {
+          song.officialAnswer = officialAnswer;
+        }
+
         const response: CurrentSongResponse = {
           status: "playing",
           source: "schedule",
           serverTimeUtc,
           broadcastStartUtc,
           broadcastEndUtc,
-          song: toPublicSong(activeRow),
+          song,
           upcomingSong: upcomingRow ? toUpcomingSong(upcomingRow) : null,
           nextEventUtc: activeRow.estimated_end_utc,
-          attempt: null,
+          attempt,
         };
         return c.json(response);
       }
