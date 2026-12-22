@@ -1,4 +1,11 @@
 import { Hono } from "hono";
+import {
+  ANSWER_GRACE_PERIOD_SEC,
+  LIVE_CACHE_TTL_SEC,
+  MAX_ANSWER_LENGTH,
+  MAX_PLAYER_ID_LENGTH,
+} from "../../shared/constants.ts";
+import { isRecord } from "../../shared/guards.ts";
 import type {
   Difficulty,
   PlayerTotals,
@@ -10,9 +17,10 @@ import {
   isEligibleForAiJudge,
   judgeAnswerWithAi,
 } from "../services/ai-judge.ts";
+import { isLiveCacheMatchedForSong } from "../services/live-feed.ts";
 import type { AppBindings, AppDeps } from "../types.ts";
 
-export const ANSWER_GRACE_PERIOD_SEC = 15;
+export { ANSWER_GRACE_PERIOD_SEC };
 
 interface SongGradingRow {
   rank: number;
@@ -50,14 +58,22 @@ async function parseSubmitBody(req: {
     return { ok: false, error: "Invalid JSON body" };
   }
 
-  if (typeof payload !== "object" || payload === null) {
+  if (!isRecord(payload)) {
     return { ok: false, error: "Request body must be a JSON object" };
   }
 
-  const record = payload as Record<string, unknown>;
+  const record = payload;
 
   if (typeof record.playerId !== "string" || record.playerId.trim() === "") {
     return { ok: false, error: "playerId is required" };
+  }
+
+  const playerId = record.playerId.trim();
+  if (playerId.length > MAX_PLAYER_ID_LENGTH) {
+    return {
+      ok: false,
+      error: `playerId must be ${MAX_PLAYER_ID_LENGTH} characters or fewer`,
+    };
   }
 
   if (
@@ -72,6 +88,14 @@ async function parseSubmitBody(req: {
     return { ok: false, error: "Answer cannot be empty" };
   }
 
+  const answer = record.answer.trim();
+  if (answer.length > MAX_ANSWER_LENGTH) {
+    return {
+      ok: false,
+      error: `Answer must be ${MAX_ANSWER_LENGTH} characters or fewer`,
+    };
+  }
+
   let isDemo = false;
   if (record.isDemo !== undefined) {
     if (typeof record.isDemo !== "boolean") {
@@ -83,9 +107,9 @@ async function parseSubmitBody(req: {
   return {
     ok: true,
     data: {
-      playerId: record.playerId.trim(),
+      playerId,
       songRank: record.songRank,
-      answer: record.answer.trim(),
+      answer,
       isDemo,
     },
   };
@@ -144,46 +168,52 @@ export function createAnswersRoute(deps: AppDeps = {}) {
     const submittedAt = Math.floor(now().getTime() / 1000);
     const db = c.env.DB;
 
-    try {
-      const player = await db
-        .prepare("SELECT id FROM players WHERE id = ?1")
-        .bind(playerId)
-        .first<{ id: string }>();
+    const player = await db
+      .prepare("SELECT id FROM players WHERE id = ?1")
+      .bind(playerId)
+      .first<{ id: string }>();
 
-      if (!player) {
-        return c.json({ error: "Player not found" }, 404);
-      }
+    if (!player) {
+      return c.json({ error: "Player not found" }, 404);
+    }
 
-      const song = await db
-        .prepare(
-          `SELECT rank, estimated_start_utc, estimated_end_utc, difficulty, points, question, answer
-           FROM songs
-           WHERE rank = ?1`,
-        )
-        .bind(songRank)
-        .first<SongGradingRow>();
+    const song = await db
+      .prepare(
+        `SELECT rank, estimated_start_utc, estimated_end_utc, difficulty, points, question, answer
+         FROM songs
+         WHERE rank = ?1`,
+      )
+      .bind(songRank)
+      .first<SongGradingRow>();
 
-      if (!song) {
-        return c.json({ error: "Song not found" }, 404);
-      }
+    if (!song) {
+      return c.json({ error: "Song not found" }, 404);
+    }
 
-      const existing = await db
-        .prepare(
-          `SELECT id FROM answers
-           WHERE player_id = ?1 AND song_rank = ?2 AND is_demo = ?3
-           LIMIT 1`,
-        )
-        .bind(playerId, songRank, isDemoInt)
-        .first<{ id: number }>();
+    const existing = await db
+      .prepare(
+        `SELECT id FROM answers
+         WHERE player_id = ?1 AND song_rank = ?2 AND is_demo = ?3
+         LIMIT 1`,
+      )
+      .bind(playerId, songRank, isDemoInt)
+      .first<{ id: number }>();
 
-      if (existing) {
-        return c.json(
-          { error: "You have already submitted an answer for this song" },
-          409,
-        );
-      }
+    if (existing) {
+      return c.json(
+        { error: "You have already submitted an answer for this song" },
+        409,
+      );
+    }
 
-      if (!isDemo) {
+    if (!isDemo) {
+      const matchedLive = await isLiveCacheMatchedForSong(
+        db,
+        songRank,
+        submittedAt,
+        LIVE_CACHE_TTL_SEC + ANSWER_GRACE_PERIOD_SEC,
+      );
+      if (!matchedLive) {
         if (submittedAt < song.estimated_start_utc) {
           return c.json({ error: "This song has not started yet" }, 409);
         }
@@ -194,72 +224,69 @@ export function createAnswersRoute(deps: AppDeps = {}) {
           );
         }
       }
-
-      const stage1Grade = gradeAnswer(answer, song.answer);
-      let isCorrect = stage1Grade.isCorrect;
-      let matchMethod: SubmitAnswerResponse["matchMethod"] =
-        stage1Grade.matchMethod;
-
-      if (!isCorrect && isEligibleForAiJudge(answer)) {
-        const aiAccepted = await judgeAnswerWithAi(c.env.AI, {
-          question: song.question,
-          officialAnswer: song.answer,
-          playerAnswer: answer,
-        });
-        if (aiAccepted) {
-          isCorrect = true;
-          matchMethod = "ai";
-        }
-      }
-
-      const isCorrectInt = isCorrect ? 1 : 0;
-      const pointsAwarded = isCorrect ? song.points : 0;
-
-      try {
-        await db
-          .prepare(
-            `INSERT INTO answers (
-               player_id, song_rank, submitted_text,
-               is_correct, points_awarded, match_method,
-               is_demo, submitted_at
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)`,
-          )
-          .bind(
-            playerId,
-            songRank,
-            answer,
-            isCorrectInt,
-            pointsAwarded,
-            matchMethod,
-            isDemoInt,
-            submittedAt,
-          )
-          .run();
-      } catch (err) {
-        if (isUniqueConstraintError(err)) {
-          return c.json(
-            { error: "You have already submitted an answer for this song" },
-            409,
-          );
-        }
-        throw err;
-      }
-
-      const playerTotals = await loadPlayerTotals(db, playerId, isDemoInt);
-
-      const response: SubmitAnswerResponse = {
-        isCorrect,
-        pointsAwarded,
-        officialAnswer: song.answer,
-        matchMethod,
-        submittedAt,
-        playerTotals,
-      };
-      return c.json(response, 201);
-    } catch (err) {
-      console.error("Failed to submit answer:", err);
-      return c.json({ error: "Failed to submit answer" }, 500);
     }
+
+    const stage1Grade = gradeAnswer(answer, song.answer);
+    let isCorrect = stage1Grade.isCorrect;
+    let matchMethod: SubmitAnswerResponse["matchMethod"] =
+      stage1Grade.matchMethod;
+
+    if (!isCorrect && isEligibleForAiJudge(answer)) {
+      const aiAccepted = await judgeAnswerWithAi(c.env.AI, {
+        question: song.question,
+        officialAnswer: song.answer,
+        playerAnswer: answer,
+      });
+      if (aiAccepted) {
+        isCorrect = true;
+        matchMethod = "ai";
+      }
+    }
+
+    const isCorrectInt = isCorrect ? 1 : 0;
+    const pointsAwarded = isCorrect ? song.points : 0;
+
+    try {
+      await db
+        .prepare(
+          `INSERT INTO answers (
+             player_id, song_rank, submitted_text,
+             is_correct, points_awarded, match_method,
+             is_demo, submitted_at
+           ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)`,
+        )
+        .bind(
+          playerId,
+          songRank,
+          answer,
+          isCorrectInt,
+          pointsAwarded,
+          matchMethod,
+          isDemoInt,
+          submittedAt,
+        )
+        .run();
+    } catch (err) {
+      if (isUniqueConstraintError(err)) {
+        return c.json(
+          { error: "You have already submitted an answer for this song" },
+          409,
+        );
+      }
+      throw err;
+    }
+
+    const playerTotals = await loadPlayerTotals(db, playerId, isDemoInt);
+
+    const response: SubmitAnswerResponse = {
+      isCorrect,
+      pointsAwarded,
+      officialAnswer: song.answer,
+      matchMethod,
+      submittedAt,
+      playerTotals,
+    };
+    return c.json(response, 201);
   });
 
   return route;

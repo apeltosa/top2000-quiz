@@ -1,12 +1,20 @@
+import {
+  CET_OFFSET_SEC,
+  DEFAULT_SONG_DURATION_SEC,
+  DEFAULT_TALK_GAP_SEC,
+  HOUR_SECONDS,
+  MAX_SONG_DURATION_SEC,
+  MIN_SONG_DURATION_SEC,
+} from "./constants.ts";
 import type { Difficulty, Points, RawCsvSong, ScheduledSong } from "./types.ts";
 
-export const DEFAULT_SONG_DURATION_SEC = 230;
-export const MIN_SONG_DURATION_SEC = 90;
-export const MAX_SONG_DURATION_SEC = 900;
-export const DEFAULT_TALK_GAP_SEC = 15;
-export const HOUR_SECONDS = 3600;
-/** Dec 25–31, 2026 are in Central European Time (UTC+01:00, winter time). */
-const CET_OFFSET_SECONDS = 3600;
+export {
+  DEFAULT_SONG_DURATION_SEC,
+  DEFAULT_TALK_GAP_SEC,
+  HOUR_SECONDS,
+  MAX_SONG_DURATION_SEC,
+  MIN_SONG_DURATION_SEC,
+};
 
 const EXPECTED_HEADERS = [
   "Rank",
@@ -222,8 +230,8 @@ export function parseCetSlotToUtc(
     endLocalMs += 24 * 3600 * 1000;
   }
 
-  const slotStartUtc = Math.floor(startLocalMs / 1000) - CET_OFFSET_SECONDS;
-  const slotEndUtc = Math.floor(endLocalMs / 1000) - CET_OFFSET_SECONDS;
+  const slotStartUtc = Math.floor(startLocalMs / 1000) - CET_OFFSET_SEC;
+  const slotEndUtc = Math.floor(endLocalMs / 1000) - CET_OFFSET_SEC;
 
   return { slotStartUtc, slotEndUtc };
 }

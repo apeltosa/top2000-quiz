@@ -1,3 +1,5 @@
+import { errorMessage, logWarn } from "../utils/log.ts";
+
 export const AI_JUDGE_MODEL = "@cf/meta/llama-3.1-8b-instruct";
 export const AI_JUDGE_TIMEOUT_MS = 4000;
 export const MIN_AI_JUDGE_NON_WHITESPACE_CHARS = 2;
@@ -95,6 +97,7 @@ function parseJsonVerdict(text: string): boolean {
     }
   }
 
+  logWarn("ai_judge_malformed_output", { outputLength: trimmed.length });
   return false;
 }
 
@@ -147,20 +150,29 @@ export async function judgeAnswerWithAi(
         max_tokens: 64,
       }),
     );
-  } catch {
+  } catch (err) {
+    logWarn("ai_judge_sync_error", { error: errorMessage(err) });
     return false;
   }
 
   // Prevent unhandled rejection if the timeout wins and aiPromise rejects later.
-  const guardedAiPromise = aiPromise.catch(() => null);
+  const guardedAiPromise = aiPromise.catch((err) => {
+    logWarn("ai_judge_async_error", { error: errorMessage(err) });
+    return null;
+  });
 
+  const timeoutToken = Symbol("ai_judge_timeout");
   let timerId: ReturnType<typeof setTimeout> | undefined;
-  const timeoutPromise = new Promise<null>((resolve) => {
-    timerId = setTimeout(() => resolve(null), timeoutMs);
+  const timeoutPromise = new Promise<typeof timeoutToken>((resolve) => {
+    timerId = setTimeout(() => resolve(timeoutToken), timeoutMs);
   });
 
   try {
     const result = await Promise.race([guardedAiPromise, timeoutPromise]);
+    if (result === timeoutToken) {
+      logWarn("ai_judge_timeout", { timeoutMs });
+      return false;
+    }
     if (result === null) {
       return false;
     }

@@ -1,5 +1,7 @@
 export const SESSION_STORAGE_KEY = "top2000_player_session";
-export const MAX_DISPLAY_NAME_LENGTH = 40;
+import { MAX_DISPLAY_NAME_LENGTH } from "../../shared/constants.ts";
+
+export { MAX_DISPLAY_NAME_LENGTH };
 
 export interface StoredPlayerSession {
   id: string;

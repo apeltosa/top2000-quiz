@@ -9,6 +9,7 @@ import type {
   SubmitAnswerResponse,
 } from "../src/shared/types.ts";
 import { createApp } from "../src/worker/app.ts";
+import type { AiJudgeBinding } from "../src/worker/services/ai-judge.ts";
 import type { AppBindings } from "../src/worker/types.ts";
 import { applyTestMigrations, seedSongs } from "./helpers/test-db.ts";
 
@@ -63,12 +64,12 @@ function postJson(body: unknown): RequestInit {
   };
 }
 
-function createEnvWithAi(ai: AppBindings["AI"] | undefined): AppBindings {
+function createEnvWithAi(ai: AiJudgeBinding | undefined): AppBindings {
   return {
     DB: env.DB,
     ASSETS: env.ASSETS,
     NPO_LIVE_FEED_URL: env.NPO_LIVE_FEED_URL,
-    AI: ai as AppBindings["AI"],
+    AI: ai,
   };
 }
 
@@ -96,8 +97,10 @@ describe("Stage 2 Workers AI lenient judge fallback", () => {
   it("accepts a paraphrased open-ended answer via Workers AI, records match_method='ai', and awards full difficulty points", async () => {
     const song = songByRank(5); // Medium (2 pts)
     const activeTime = new Date((song.estimatedStartUtc + 20) * 1000);
-    const runSpy = vi.fn(async () => ({ response: '{"correct": true}' }));
-    const bindings = createEnvWithAi({ run: runSpy } as unknown as AppBindings["AI"]);
+    const runSpy = vi.fn<AiJudgeBinding["run"]>(async () => ({
+      response: '{"correct": true}',
+    }));
+    const bindings = createEnvWithAi({ run: runSpy });
     const app = createApp({ now: () => activeTime });
     const player = await createTestPlayer(app, bindings, "PearlJamFan");
 
@@ -131,14 +134,9 @@ describe("Stage 2 Workers AI lenient judge fallback", () => {
     });
 
     expect(runSpy).toHaveBeenCalledTimes(1);
-    const [calledModel, calledInputs] = runSpy.mock.calls[0] as unknown as [
-      string,
-      {
-        messages: Array<{ role: string; content: string }>;
-        temperature: number;
-        max_tokens: number;
-      },
-    ];
+    const firstCall = runSpy.mock.calls[0];
+    expect(firstCall).toBeDefined();
+    const [calledModel, calledInputs] = firstCall!;
     expect(calledModel).toBe("@cf/meta/llama-3.1-8b-instruct");
     expect(calledInputs.temperature).toBe(0);
     expect(calledInputs.max_tokens).toBe(64);
@@ -195,8 +193,8 @@ describe("Stage 2 Workers AI lenient judge fallback", () => {
     ];
 
     for (const shape of responseShapes) {
-      const runSpy = vi.fn(async () => shape.output);
-      const bindings = createEnvWithAi({ run: runSpy } as unknown as AppBindings["AI"]);
+      const runSpy = vi.fn<AiJudgeBinding["run"]>(async () => shape.output);
+      const bindings = createEnvWithAi({ run: runSpy });
       const player = await createTestPlayer(app, bindings, shape.label);
 
       const res = await app.request(
@@ -221,8 +219,10 @@ describe("Stage 2 Workers AI lenient judge fallback", () => {
   it("keeps Stage 1 failure when Workers AI rejects a wrong answer", async () => {
     const song = songByRank(5);
     const activeTime = new Date((song.estimatedStartUtc + 20) * 1000);
-    const runSpy = vi.fn(async () => ({ response: '{"correct": false}' }));
-    const bindings = createEnvWithAi({ run: runSpy } as unknown as AppBindings["AI"]);
+    const runSpy = vi.fn<AiJudgeBinding["run"]>(async () => ({
+      response: '{"correct": false}',
+    }));
+    const bindings = createEnvWithAi({ run: runSpy });
     const app = createApp({ now: () => activeTime });
     const player = await createTestPlayer(app, bindings, "WrongAnswer");
 
@@ -257,39 +257,43 @@ describe("Stage 2 Workers AI lenient judge fallback", () => {
 
       const failureCases: Array<{
         label: string;
-        ai: AppBindings["AI"] | undefined;
+        ai: AiJudgeBinding | undefined;
         expectedCalls?: number;
       }> = [
         {
           label: "thrown async rejection",
           ai: {
-            run: vi.fn(async () => {
+            run: vi.fn<AiJudgeBinding["run"]>(async () => {
               throw new Error("Workers AI 503");
             }),
-          } as unknown as AppBindings["AI"],
+          },
           expectedCalls: 1,
         },
         {
           label: "synchronous throw",
           ai: {
-            run: vi.fn(() => {
+            run: vi.fn<AiJudgeBinding["run"]>(() => {
               throw new Error("Sync binding error");
             }),
-          } as unknown as AppBindings["AI"],
+          },
           expectedCalls: 1,
         },
         {
           label: "malformed non-JSON string",
           ai: {
-            run: vi.fn(async () => ({ response: "Yes, looks right to me!" })),
-          } as unknown as AppBindings["AI"],
+            run: vi.fn<AiJudgeBinding["run"]>(async () => ({
+              response: "Yes, looks right to me!",
+            })),
+          },
           expectedCalls: 1,
         },
         {
           label: "non-boolean correct field",
           ai: {
-            run: vi.fn(async () => ({ response: '{"correct": "yes"}' })),
-          } as unknown as AppBindings["AI"],
+            run: vi.fn<AiJudgeBinding["run"]>(async () => ({
+              response: '{"correct": "yes"}',
+            })),
+          },
           expectedCalls: 1,
         },
         {
@@ -299,8 +303,8 @@ describe("Stage 2 Workers AI lenient judge fallback", () => {
         {
           label: "hung promise timeout",
           ai: {
-            run: vi.fn(() => new Promise(() => {})),
-          } as unknown as AppBindings["AI"],
+            run: vi.fn<AiJudgeBinding["run"]>(() => new Promise(() => {})),
+          },
           expectedCalls: 1,
         },
       ];
@@ -337,8 +341,10 @@ describe("Stage 2 Workers AI lenient judge fallback", () => {
   it("does not invoke Workers AI for short submissions (<2 non-whitespace chars)", async () => {
     const song = songByRank(1993);
     const activeTime = new Date((song.estimatedStartUtc + 20) * 1000);
-    const runSpy = vi.fn(async () => ({ response: '{"correct": true}' }));
-    const bindings = createEnvWithAi({ run: runSpy } as unknown as AppBindings["AI"]);
+    const runSpy = vi.fn<AiJudgeBinding["run"]>(async () => ({
+      response: '{"correct": true}',
+    }));
+    const bindings = createEnvWithAi({ run: runSpy });
     const app = createApp({ now: () => activeTime });
 
     for (const shortAnswer of ["x", "a ", "  z  "]) {
@@ -367,8 +373,10 @@ describe("Stage 2 Workers AI lenient judge fallback", () => {
   it("does not invoke Workers AI when Stage 1 deterministic grading accepts the answer", async () => {
     const song = songByRank(1993);
     const activeTime = new Date((song.estimatedStartUtc + 20) * 1000);
-    const runSpy = vi.fn(async () => ({ response: '{"correct": false}' }));
-    const bindings = createEnvWithAi({ run: runSpy } as unknown as AppBindings["AI"]);
+    const runSpy = vi.fn<AiJudgeBinding["run"]>(async () => ({
+      response: '{"correct": false}',
+    }));
+    const bindings = createEnvWithAi({ run: runSpy });
     const app = createApp({ now: () => activeTime });
 
     const stage1Answers = [

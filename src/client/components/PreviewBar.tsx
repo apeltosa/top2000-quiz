@@ -1,7 +1,7 @@
 import { type FormEvent, useEffect, useState } from "react";
+import { MAX_RANK, MIN_RANK } from "../../shared/constants.ts";
 
-export const MIN_RANK = 1;
-export const MAX_RANK = 2000;
+export { MAX_RANK, MIN_RANK };
 const PRESET_RANKS = [2000, 1000, 1] as const;
 
 export interface PreviewBarProps {

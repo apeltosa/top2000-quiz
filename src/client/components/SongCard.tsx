@@ -89,7 +89,19 @@ export function SongCard({
           </div>
         </div>
 
-        <ProgressBar elapsedSec={elapsedSec} durationSec={song.durationSec} />
+        {source === "preview" ? (
+          <div className="progress-wrap progress-preview" aria-label="Preview mode — no live timer">
+            <div className="progress-track">
+              <div className="progress-fill" style={{ width: "100%" }} />
+              <span className="progress-filigree" aria-hidden="true" />
+            </div>
+            <div className="progress-labels">
+              <span>Preview Mode · Any Time</span>
+            </div>
+          </div>
+        ) : (
+          <ProgressBar elapsedSec={elapsedSec} durationSec={song.durationSec} />
+        )}
 
         <OrnamentalDivider variant="gold" />
 

@@ -432,4 +432,104 @@ describe("NPO Radio 2 live feed integration", () => {
 
     expect(fetchLiveFeed).not.toHaveBeenCalled();
   });
+
+  it("uses a strict upper bound at exact top-of-hour 00:00:00Z so boundary/next-plus slots are not matched", async () => {
+    // At exact 2026-12-25T00:00:00Z (01:00:00 CET):
+    // #1995 (02:00-03:00 CET) has slot_start_utc === 01:00:00Z === now + 3600 -> excluded by <
+    // #1994 (03:00-04:00 CET) has slot_start_utc === 02:00:00Z === now + 7200 -> excluded by <
+    const boundaryApp = createApp({
+      now: () => new Date("2026-12-25T00:00:00Z"),
+      fetchLiveFeed: vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(
+          jsonResponse({ artist: "Smashing Pumpkins", title: "Disarm" }),
+        ),
+    });
+    const boundaryBody = (await (
+      await getCurrent(boundaryApp)
+    ).json()) as CurrentSongResponse;
+    expect(boundaryBody.source).toBe("schedule");
+    expect(boundaryBody.song?.rank).toBe(1998);
+
+    await env.DB.prepare("DELETE FROM live_cache").run();
+    const plusTwoApp = createApp({
+      now: () => new Date("2026-12-25T00:00:00Z"),
+      fetchLiveFeed: vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(
+          jsonResponse({ artist: "Queen", title: "Bohemian Rhapsody" }),
+        ),
+    });
+    const plusTwoBody = (await (
+      await getCurrent(plusTwoApp)
+    ).json()) as CurrentSongResponse;
+    expect(plusTwoBody.source).toBe("schedule");
+    expect(plusTwoBody.song?.rank).toBe(1998);
+  });
+
+  it("matches minor typos in live feed artist and title via edit-distance fallback", async () => {
+    const fetchLiveFeed = vi.fn<typeof fetch>().mockResolvedValue(
+      jsonResponse({
+        artist: "Blue Osyter Cult",
+        title: "Dont Fear The Reapr",
+      }),
+    );
+
+    const app = createApp({
+      now: () => new Date("2026-12-25T00:01:00Z"),
+      fetchLiveFeed,
+    });
+
+    const body = (await (await getCurrent(app)).json()) as CurrentSongResponse;
+    expect(body.source).toBe("live");
+    expect(body.song?.rank).toBe(1996);
+  });
+
+  it("rejects oversized live feed responses (>512 KB) and falls back cleanly to schedule", async () => {
+    const hugeBody = JSON.stringify({
+      padding: "x".repeat(600 * 1024),
+      artist: "BLØF",
+      title: "Zaterdag",
+    });
+
+    const fetchWithHeader = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(hugeBody, {
+        status: 200,
+        headers: {
+          "content-type": "application/json",
+          "content-length": String(hugeBody.length),
+        },
+      }),
+    );
+
+    const app1 = createApp({
+      now: () => new Date("2026-12-25T00:01:00Z"),
+      fetchLiveFeed: fetchWithHeader,
+    });
+    const body1 = (await (await getCurrent(app1)).json()) as CurrentSongResponse;
+    expect(body1.source).toBe("schedule");
+    expect(body1.song?.rank).toBe(1998);
+
+    await env.DB.prepare("DELETE FROM live_cache").run();
+    const encoded = new TextEncoder().encode(hugeBody);
+    const streamed = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoded);
+        controller.close();
+      },
+    });
+    const fetchWithoutHeader = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(streamed, {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+    const app2 = createApp({
+      now: () => new Date("2026-12-25T00:01:00Z"),
+      fetchLiveFeed: fetchWithoutHeader,
+    });
+    const body2 = (await (await getCurrent(app2)).json()) as CurrentSongResponse;
+    expect(body2.source).toBe("schedule");
+    expect(body2.song?.rank).toBe(1998);
+  });
 });

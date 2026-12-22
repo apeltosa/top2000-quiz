@@ -1,8 +1,8 @@
 import { Hono } from "hono";
+import { MAX_DISPLAY_NAME_LENGTH } from "../../shared/constants.ts";
+import { isRecord } from "../../shared/guards.ts";
 import type { PlayerResponse } from "../../shared/types.ts";
 import type { AppBindings, AppDeps } from "../types.ts";
-
-const MAX_DISPLAY_NAME_LENGTH = 40;
 
 interface PlayerRow {
   id: string;
@@ -28,11 +28,11 @@ async function parseDisplayNameBody(
     return { ok: false, error: "Invalid JSON body" };
   }
 
-  if (typeof payload !== "object" || payload === null) {
+  if (!isRecord(payload)) {
     return { ok: false, error: "Display name is required" };
   }
 
-  const rawName = (payload as { displayName?: unknown }).displayName;
+  const rawName = payload.displayName;
   if (typeof rawName !== "string") {
     return { ok: false, error: "Display name is required" };
   }
@@ -66,39 +66,29 @@ export function createPlayersRoute(deps: AppDeps = {}) {
     const id = crypto.randomUUID();
     const createdAt = Math.floor(now().getTime() / 1000);
 
-    try {
-      await c.env.DB.prepare(
-        "INSERT INTO players (id, display_name, created_at) VALUES (?1, ?2, ?3)",
-      )
-        .bind(id, displayName, createdAt)
-        .run();
+    await c.env.DB.prepare(
+      "INSERT INTO players (id, display_name, created_at) VALUES (?1, ?2, ?3)",
+    )
+      .bind(id, displayName, createdAt)
+      .run();
 
-      const response: PlayerResponse = { id, displayName, createdAt };
-      return c.json(response, 201);
-    } catch (err) {
-      console.error("Failed to create player:", err);
-      return c.json({ error: "Failed to create player" }, 500);
-    }
+    const response: PlayerResponse = { id, displayName, createdAt };
+    return c.json(response, 201);
   });
 
   route.get("/:id", async (c) => {
     const id = c.req.param("id");
-    try {
-      const row = await c.env.DB.prepare(
-        "SELECT id, display_name, created_at FROM players WHERE id = ?1",
-      )
-        .bind(id)
-        .first<PlayerRow>();
+    const row = await c.env.DB.prepare(
+      "SELECT id, display_name, created_at FROM players WHERE id = ?1",
+    )
+      .bind(id)
+      .first<PlayerRow>();
 
-      if (!row) {
-        return c.json({ error: "Player not found" }, 404);
-      }
-
-      return c.json(toPlayerResponse(row));
-    } catch (err) {
-      console.error("Failed to load player:", err);
-      return c.json({ error: "Failed to load player" }, 500);
+    if (!row) {
+      return c.json({ error: "Player not found" }, 404);
     }
+
+    return c.json(toPlayerResponse(row));
   });
 
   route.patch("/:id", async (c) => {
@@ -108,25 +98,20 @@ export function createPlayersRoute(deps: AppDeps = {}) {
     }
 
     const id = c.req.param("id");
-    try {
-      const row = await c.env.DB.prepare(
-        `UPDATE players
-         SET display_name = ?1
-         WHERE id = ?2
-         RETURNING id, display_name, created_at`,
-      )
-        .bind(parsed.displayName, id)
-        .first<PlayerRow>();
+    const row = await c.env.DB.prepare(
+      `UPDATE players
+       SET display_name = ?1
+       WHERE id = ?2
+       RETURNING id, display_name, created_at`,
+    )
+      .bind(parsed.displayName, id)
+      .first<PlayerRow>();
 
-      if (!row) {
-        return c.json({ error: "Player not found" }, 404);
-      }
-
-      return c.json(toPlayerResponse(row));
-    } catch (err) {
-      console.error("Failed to update player:", err);
-      return c.json({ error: "Failed to update player" }, 500);
+    if (!row) {
+      return c.json({ error: "Player not found" }, 404);
     }
+
+    return c.json(toPlayerResponse(row));
   });
 
   return route;

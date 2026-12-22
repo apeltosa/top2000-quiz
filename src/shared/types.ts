@@ -82,11 +82,13 @@ export interface PlayerAttempt {
   submittedAt: number;
 }
 
+export type LiveFeedStatus = "matched" | "unmatched" | "empty" | "error";
+
 export interface LiveMeta {
   fetchedAt: number;
   rawArtist: string | null;
   rawTitle: string | null;
-  status: string;
+  status: LiveFeedStatus;
   imageUrl?: string | null;
 }
 
