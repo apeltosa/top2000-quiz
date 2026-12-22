@@ -1,5 +1,6 @@
 import type {
   CurrentSongResponse,
+  LeaderboardResponse,
   PlayerResponse,
   SubmitAnswerResponse,
 } from "../shared/types.ts";
@@ -133,4 +134,27 @@ export async function updatePlayerDisplayName(
   });
 
   return readJsonOrThrow<PlayerResponse>(response);
+}
+
+export interface FetchLeaderboardOptions {
+  isDemo?: boolean;
+  playerId?: string | null;
+  signal?: AbortSignal;
+}
+
+export async function fetchLeaderboard(
+  options: FetchLeaderboardOptions = {},
+): Promise<LeaderboardResponse> {
+  const params = new URLSearchParams();
+  params.set("demo", options.isDemo ? "1" : "0");
+  if (options.playerId) {
+    params.set("playerId", options.playerId);
+  }
+
+  const response = await fetch(`/api/leaderboard?${params.toString()}`, {
+    headers: { Accept: "application/json" },
+    signal: options.signal,
+  });
+
+  return readJsonOrThrow<LeaderboardResponse>(response);
 }

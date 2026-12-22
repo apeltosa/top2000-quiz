@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import type { AppBindings, AppDeps } from "./types.ts";
 import { createAnswersRoute } from "./routes/answers.ts";
 import { createCurrentRoute } from "./routes/current.ts";
+import { createLeaderboardRoute } from "./routes/leaderboard.ts";
 import { createPlayersRoute } from "./routes/players.ts";
 
 export function createApp(deps: AppDeps = {}) {
@@ -14,6 +15,7 @@ export function createApp(deps: AppDeps = {}) {
 
   app.route("/api/answers", createAnswersRoute(deps));
   app.route("/api/current", createCurrentRoute(deps));
+  app.route("/api/leaderboard", createLeaderboardRoute());
   app.route("/api/players", createPlayersRoute(deps));
 
   app.all("/api/*", (c) => {
