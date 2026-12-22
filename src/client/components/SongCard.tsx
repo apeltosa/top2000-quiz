@@ -7,6 +7,11 @@ import type {
 } from "../../shared/types.ts";
 import { formatSlotWindow } from "../utils/time.ts";
 import { AnswerPanel } from "./AnswerPanel.tsx";
+import {
+  CornerFlourishes,
+  OrnamentalDivider,
+  RankMedallion,
+} from "./ArtNouveauFrames.tsx";
 import { ProgressBar } from "./ProgressBar.tsx";
 
 interface SongCardProps {
@@ -52,10 +57,11 @@ export function SongCard({
 
   return (
     <>
-      <section className="card" aria-label="Active song trivia">
+      <section className="card song-card" aria-label="Active song trivia">
+        <CornerFlourishes variant="gold" />
         <div className="song-meta-row">
           <div className="song-meta-left">
-            <span className="rank-pill">#{song.rank}</span>
+            <RankMedallion rank={song.rank} />
             <span className={sourceClass} aria-label={`Sync source: ${SOURCE_LABELS[source]}`}>
               {source === "live" && <span className="source-dot" aria-hidden="true" />}
               {SOURCE_LABELS[source]}
@@ -84,6 +90,8 @@ export function SongCard({
         </div>
 
         <ProgressBar elapsedSec={elapsedSec} durationSec={song.durationSec} />
+
+        <OrnamentalDivider variant="gold" />
 
         <div className="question-box">
           <p className="question-label">Trivia Question</p>

@@ -72,6 +72,38 @@ export function AnswerPanel({
       >
         <div className="answer-reveal-header">
           <span className="answer-reveal-badge">
+            {attempt.isCorrect ? (
+              <svg
+                className="answer-reveal-icon"
+                viewBox="0 0 20 20"
+                width="16"
+                height="16"
+                fill="none"
+                aria-hidden="true"
+              >
+                <path
+                  d="M10 1.5L12.1 6.7L17.6 7.1L13.4 10.6L14.7 16L10 13.1L5.3 16L6.6 10.6L2.4 7.1L7.9 6.7L10 1.5Z"
+                  fill="currentColor"
+                />
+              </svg>
+            ) : (
+              <svg
+                className="answer-reveal-icon"
+                viewBox="0 0 20 20"
+                width="15"
+                height="15"
+                fill="none"
+                aria-hidden="true"
+              >
+                <circle cx="10" cy="10" r="7.5" stroke="currentColor" strokeWidth="1.6" />
+                <path
+                  d="M7.5 7.5L12.5 12.5M12.5 7.5L7.5 12.5"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                  strokeLinecap="round"
+                />
+              </svg>
+            )}
             {attempt.isCorrect
               ? `Correct! +${attempt.pointsAwarded} ${
                   attempt.pointsAwarded === 1 ? "pt" : "pts"

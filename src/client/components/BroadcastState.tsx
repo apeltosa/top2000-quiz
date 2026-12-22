@@ -1,5 +1,10 @@
 import type { BroadcastStatus, UpcomingSong } from "../../shared/types.ts";
 import { formatCountdown, formatSlotWindow } from "../utils/time.ts";
+import {
+  CornerFlourishes,
+  OrnamentalDivider,
+  RadioSalonIcon,
+} from "./ArtNouveauFrames.tsx";
 
 interface BroadcastStateProps {
   status: Exclude<BroadcastStatus, "playing">;
@@ -28,7 +33,10 @@ export function BroadcastState({
 
     return (
       <section className="card state-card" aria-label="Broadcast countdown">
+        <CornerFlourishes variant="gold" />
+        <RadioSalonIcon status="pre_broadcast" />
         <h2 className="state-heading">The Countdown Begins Soon</h2>
+        <OrnamentalDivider variant="gold" className="state-divider" />
         <p className="state-copy">
           NPO Radio 2 Top 2000 kicks off on Christmas morning in the Netherlands.
           Gather your friends and get ready to play along live.
@@ -72,7 +80,10 @@ export function BroadcastState({
   if (status === "intermission") {
     return (
       <section className="card state-card" aria-label="Intermission">
+        <CornerFlourishes variant="gold" />
+        <RadioSalonIcon status="intermission" />
         <h2 className="state-heading">Short Radio Break</h2>
+        <OrnamentalDivider variant="gold" className="state-divider" />
         <p className="state-copy">
           Between tracks on NPO Radio 2. The next trivia question appears
           automatically when the next song starts.
@@ -102,7 +113,10 @@ export function BroadcastState({
 
   return (
     <section className="card state-card" aria-label="Broadcast complete">
+      <CornerFlourishes variant="burgundy" />
+      <RadioSalonIcon status="post_broadcast" />
       <h2 className="state-heading">Gelukkig Nieuwjaar!</h2>
+      <OrnamentalDivider variant="gold" className="state-divider" />
       <p className="state-copy">
         The 2026 NPO Radio 2 Top 2000 broadcast has concluded. Thanks for playing
         together across time zones — see you next December!

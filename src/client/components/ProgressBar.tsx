@@ -22,6 +22,7 @@ export function ProgressBar({ elapsedSec, durationSec }: ProgressBarProps) {
         aria-valuenow={Math.floor(clampedElapsed)}
       >
         <div className="progress-fill" style={{ width: `${pct.toFixed(1)}%` }} />
+        <span className="progress-filigree" aria-hidden="true" />
       </div>
       <div className="progress-labels">
         <span>{formatMmSs(clampedElapsed)} elapsed</span>

@@ -1,11 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   CurrentSongResponse,
+  Difficulty,
   PlayerResponse,
   SubmitAnswerResponse,
 } from "../shared/types.ts";
 import { ApiError, fetchCurrentSong, fetchPlayer } from "./api.ts";
+import {
+  CornerFlourishes,
+  OrnamentalDivider,
+} from "./components/ArtNouveauFrames.tsx";
 import { BroadcastState } from "./components/BroadcastState.tsx";
+import { CelebrationOverlay } from "./components/CelebrationOverlay.tsx";
 import { Header } from "./components/Header.tsx";
 import { LeaderboardView } from "./components/LeaderboardView.tsx";
 import { OnboardingModal } from "./components/OnboardingModal.tsx";
@@ -41,10 +47,20 @@ export function App() {
   const [nowUtcSec, setNowUtcSec] = useState(() =>
     Math.floor(Date.now() / 1000),
   );
+  const [celebration, setCelebration] = useState<{
+    id: string;
+    points: number;
+    difficulty?: Difficulty;
+  } | null>(null);
   const atParamRef = useRef<string | null>(readQueryAt());
   const playerIdRef = useRef<string | null>(null);
+  const currentSongRef = useRef(data?.song ?? null);
   const currentReqSeqRef = useRef(0);
   const refreshingEventRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    currentSongRef.current = data?.song ?? null;
+  }, [data?.song]);
 
   useEffect(() => {
     playerIdRef.current = player?.id ?? null;
@@ -151,12 +167,28 @@ export function App() {
     };
   }, [player?.id, loadCurrent]);
 
+  const handleDismissCelebration = useCallback(() => {
+    setCelebration(null);
+  }, []);
+
   const handleAnswerSubmitted = useCallback(
     (
       songRank: number,
       submittedText: string,
       response: SubmitAnswerResponse,
     ) => {
+      if (response.isCorrect) {
+        const matchedSong =
+          currentSongRef.current?.rank === songRank
+            ? currentSongRef.current
+            : null;
+        setCelebration({
+          id: crypto.randomUUID(),
+          points: response.pointsAwarded,
+          difficulty: matchedSong?.difficulty,
+        });
+      }
+
       setData((prev) => {
         if (!prev || !prev.song || prev.song.rank !== songRank) {
           return prev;
@@ -251,6 +283,7 @@ export function App() {
 
           {!data && !displayError && (
             <section className="card state-card" aria-busy="true">
+              <CornerFlourishes variant="gold" />
               <p className="state-copy">Tuning in to the Top 2000 schedule…</p>
             </section>
           )}
@@ -295,9 +328,19 @@ export function App() {
         </div>
 
         <footer className="app-footer">
-          Synced with server schedule · Local time zone: {localTz}
+          <OrnamentalDivider variant="muted" className="footer-divider" />
+          <span>Synced with server schedule · Local time zone: {localTz}</span>
         </footer>
       </main>
+
+      {celebration && (
+        <CelebrationOverlay
+          key={celebration.id}
+          points={celebration.points}
+          difficulty={celebration.difficulty}
+          onDismiss={handleDismissCelebration}
+        />
+      )}
 
       {sessionStatus === "onboarding" && (
         <OnboardingModal onCreated={handlePlayerCreated} />

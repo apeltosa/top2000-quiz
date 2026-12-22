@@ -32,14 +32,15 @@ function QuizIcon() {
       height="20"
       fill="none"
       stroke="currentColor"
-      strokeWidth="2"
+      strokeWidth="1.8"
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
     >
-      <circle cx="12" cy="12" r="9" />
-      <path d="M9.7 9a2.4 2.4 0 1 1 3.7 2c-.9.6-1.4 1-1.4 2" />
-      <circle cx="12" cy="16.8" r="0.6" fill="currentColor" stroke="none" />
+      <circle cx="12" cy="12" r="9.2" />
+      <circle cx="12" cy="12" r="6.8" strokeWidth="0.9" opacity="0.55" />
+      <path d="M9.8 9.2a2.3 2.3 0 1 1 3.5 1.9c-.85.55-1.3.95-1.3 1.9" />
+      <circle cx="12" cy="16.4" r="0.85" fill="currentColor" stroke="none" />
     </svg>
   );
 }
@@ -53,15 +54,16 @@ function LeaderboardIcon() {
       height="20"
       fill="none"
       stroke="currentColor"
-      strokeWidth="2"
+      strokeWidth="1.8"
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
     >
-      <path d="M6 20v-6h4v6" />
-      <path d="M10 20V6h4v14" />
-      <path d="M14 20v-9h4v9" />
-      <path d="M4 20h16" />
+      <path d="M5 19v-5h4v5" />
+      <path d="M10 19V7h4v12" />
+      <path d="M15 19v-8h4v8" />
+      <path d="M3 19h18" />
+      <path d="M12 3.2l.9 1.6 1.6.9-1.6.9-.9 1.6-.9-1.6-1.6-.9 1.6-.9z" fill="currentColor" stroke="none" />
     </svg>
   );
 }
