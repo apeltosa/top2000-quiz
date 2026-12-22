@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import type { AppBindings, AppDeps } from "./types.ts";
 import { createCurrentRoute } from "./routes/current.ts";
+import { createPlayersRoute } from "./routes/players.ts";
 
 export function createApp(deps: AppDeps = {}) {
   const app = new Hono<{ Bindings: AppBindings }>();
@@ -11,6 +12,7 @@ export function createApp(deps: AppDeps = {}) {
   });
 
   app.route("/api/current", createCurrentRoute(deps));
+  app.route("/api/players", createPlayersRoute(deps));
 
   app.all("/api/*", (c) => {
     return c.json({ error: "Not found" }, 404);
