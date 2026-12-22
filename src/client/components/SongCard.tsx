@@ -1,9 +1,12 @@
 import type {
   CurrentSource,
+  PlayerAttempt,
   PublicSong,
+  SubmitAnswerResponse,
   UpcomingSong,
 } from "../../shared/types.ts";
 import { formatSlotWindow } from "../utils/time.ts";
+import { AnswerPanel } from "./AnswerPanel.tsx";
 import { ProgressBar } from "./ProgressBar.tsx";
 
 interface SongCardProps {
@@ -11,6 +14,14 @@ interface SongCardProps {
   upcomingSong: UpcomingSong | null;
   nowUtcSec: number;
   source?: CurrentSource;
+  playerId: string | null;
+  attempt: PlayerAttempt | null;
+  onAnswerSubmitted: (
+    songRank: number,
+    submittedText: string,
+    response: SubmitAnswerResponse,
+  ) => void;
+  onRefreshCurrent: () => void;
 }
 
 const SOURCE_LABELS: Record<CurrentSource, string> = {
@@ -24,6 +35,10 @@ export function SongCard({
   upcomingSong,
   nowUtcSec,
   source = "schedule",
+  playerId,
+  attempt,
+  onAnswerSubmitted,
+  onRefreshCurrent,
 }: SongCardProps) {
   const cetSlot = formatSlotWindow(
     song.slotStartUtc,
@@ -74,6 +89,16 @@ export function SongCard({
           <p className="question-label">Trivia Question</p>
           <p className="question-text">{song.question}</p>
         </div>
+
+        <AnswerPanel
+          songRank={song.rank}
+          points={song.points}
+          playerId={playerId}
+          attempt={attempt}
+          officialAnswer={song.officialAnswer}
+          onSubmitted={onAnswerSubmitted}
+          onRefreshCurrent={onRefreshCurrent}
+        />
       </section>
 
       {upcomingSong && (

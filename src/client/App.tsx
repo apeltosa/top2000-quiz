@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { CurrentSongResponse, PlayerResponse } from "../shared/types.ts";
+import type {
+  CurrentSongResponse,
+  PlayerResponse,
+  SubmitAnswerResponse,
+} from "../shared/types.ts";
 import { ApiError, fetchCurrentSong, fetchPlayer } from "./api.ts";
 import { BroadcastState } from "./components/BroadcastState.tsx";
 import { Header } from "./components/Header.tsx";
@@ -35,7 +39,13 @@ export function App() {
     Math.floor(Date.now() / 1000),
   );
   const atParamRef = useRef<string | null>(readQueryAt());
+  const playerIdRef = useRef<string | null>(null);
+  const currentReqSeqRef = useRef(0);
   const refreshingEventRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    playerIdRef.current = player?.id ?? null;
+  }, [player?.id]);
 
   useEffect(() => {
     const stored = loadStoredSession();
@@ -100,11 +110,16 @@ export function App() {
   }, []);
 
   const loadCurrent = useCallback(async (signal?: AbortSignal) => {
+    const seq = ++currentReqSeqRef.current;
     try {
       const response = await fetchCurrentSong({
         at: atParamRef.current,
+        playerId: playerIdRef.current,
         signal,
       });
+      if (seq !== currentReqSeqRef.current) {
+        return;
+      }
       const localNowSec = Math.floor(Date.now() / 1000);
       setClockOffsetSec(response.serverTimeUtc - localNowSec);
       setNowUtcSec(response.serverTimeUtc);
@@ -114,9 +129,53 @@ export function App() {
       if (err instanceof DOMException && err.name === "AbortError") {
         return;
       }
+      if (seq !== currentReqSeqRef.current) {
+        return;
+      }
       setError(err instanceof Error ? err.message : "Unable to sync quiz state");
     }
   }, []);
+
+  useEffect(() => {
+    if (!player?.id) {
+      return;
+    }
+    playerIdRef.current = player.id;
+    const controller = new AbortController();
+    void loadCurrent(controller.signal);
+    return () => {
+      controller.abort();
+    };
+  }, [player?.id, loadCurrent]);
+
+  const handleAnswerSubmitted = useCallback(
+    (
+      songRank: number,
+      submittedText: string,
+      response: SubmitAnswerResponse,
+    ) => {
+      setData((prev) => {
+        if (!prev || !prev.song || prev.song.rank !== songRank) {
+          return prev;
+        }
+        return {
+          ...prev,
+          song: {
+            ...prev.song,
+            officialAnswer: response.officialAnswer,
+          },
+          attempt: {
+            submittedText,
+            isCorrect: response.isCorrect,
+            pointsAwarded: response.pointsAwarded,
+            matchMethod: response.matchMethod,
+            submittedAt: response.submittedAt,
+          },
+        };
+      });
+    },
+    [],
+  );
 
   useEffect(() => {
     const controller = new AbortController();
@@ -186,6 +245,12 @@ export function App() {
             upcomingSong={data.upcomingSong}
             nowUtcSec={nowUtcSec}
             source={data.source}
+            playerId={player?.id ?? null}
+            attempt={data.attempt}
+            onAnswerSubmitted={handleAnswerSubmitted}
+            onRefreshCurrent={() => {
+              void loadCurrent();
+            }}
           />
         )}
 
