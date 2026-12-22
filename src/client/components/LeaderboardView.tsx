@@ -154,9 +154,11 @@ export function LeaderboardView({
       <div className="leaderboard-header">
         <div>
           <p className="leaderboard-kicker">
-            {isDemo ? "Demo Standings" : "Live Standings"}
+            {isDemo ? "Preview Standings — Demo Mode" : "Live Standings"}
           </p>
-          <h2 className="leaderboard-title">Leaderboard</h2>
+          <h2 className="leaderboard-title">
+            {isDemo ? "Preview Standings" : "Leaderboard"}
+          </h2>
         </div>
         <div className="leaderboard-header-actions">
           <button
@@ -172,6 +174,16 @@ export function LeaderboardView({
           </button>
         </div>
       </div>
+
+      {isDemo && (
+        <div className="preview-leaderboard-banner" role="status">
+          <span className="preview-pill">Demo Mode</span>
+          <span>
+            Showing isolated Preview mode scores only — live broadcast standings
+            are unaffected.
+          </span>
+        </div>
+      )}
 
       <p className="leaderboard-meta">
         Ranked by points, then correct answers, then earliest last correct.
@@ -194,7 +206,9 @@ export function LeaderboardView({
         <div className="leaderboard-state">
           <p className="state-heading">No players yet</p>
           <p className="state-copy">
-            Join the quiz and answer a question to take the top spot!
+            {isDemo
+              ? "Try answering a song in Preview mode to appear on the demo standings!"
+              : "Join the quiz and answer a question to take the top spot!"}
           </p>
         </div>
       )}

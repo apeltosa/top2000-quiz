@@ -9,9 +9,16 @@ import {
 export interface HeaderProps {
   player: PlayerResponse | null;
   onPlayerUpdated: (player: PlayerResponse) => void;
+  isPreviewMode?: boolean;
+  onTogglePreview?: () => void;
 }
 
-export function Header({ player, onPlayerUpdated }: HeaderProps) {
+export function Header({
+  player,
+  onPlayerUpdated,
+  isPreviewMode = false,
+  onTogglePreview,
+}: HeaderProps) {
   const [editing, setEditing] = useState(false);
   const [draftName, setDraftName] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -80,6 +87,24 @@ export function Header({ player, onPlayerUpdated }: HeaderProps) {
     <header className="app-header">
       <p className="app-kicker">NPO Radio 2 · 2026</p>
       <h1 className="app-title">Top 2000 Quiz</h1>
+
+      {onTogglePreview && (
+        <div className="preview-header-bar">
+          {isPreviewMode && (
+            <span className="preview-header-badge" role="status">
+              Preview Mode · Demo Scoring
+            </span>
+          )}
+          <button
+            type="button"
+            className={`preview-header-toggle${isPreviewMode ? " preview-header-toggle-active" : ""}`}
+            onClick={onTogglePreview}
+            aria-pressed={isPreviewMode}
+          >
+            {isPreviewMode ? "Exit Preview" : "Preview Mode"}
+          </button>
+        </div>
+      )}
 
       {player && !editing && (
         <div className="header-player">

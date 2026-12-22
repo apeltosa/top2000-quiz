@@ -9,6 +9,11 @@ import { BroadcastState } from "./components/BroadcastState.tsx";
 import { Header } from "./components/Header.tsx";
 import { LeaderboardView } from "./components/LeaderboardView.tsx";
 import { OnboardingModal } from "./components/OnboardingModal.tsx";
+import {
+  MAX_RANK,
+  MIN_RANK,
+  PreviewBar,
+} from "./components/PreviewBar.tsx";
 import { SongCard } from "./components/SongCard.tsx";
 import { type AppTab, TabNav } from "./components/TabNav.tsx";
 import {
@@ -30,8 +35,33 @@ function readQueryAt(): string | null {
   }
 }
 
+function clampRank(rank: number): number {
+  return Math.max(MIN_RANK, Math.min(MAX_RANK, Math.round(rank)));
+}
+
+function readInitialPreview(): { enabled: boolean; rank: number } {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const enabled = params.get("demo") === "1";
+    const rawRank = params.get("rank");
+    if (rawRank && /^\d+$/.test(rawRank.trim())) {
+      const parsed = Number(rawRank.trim());
+      if (Number.isSafeInteger(parsed)) {
+        return { enabled, rank: clampRank(parsed) };
+      }
+    }
+    return { enabled, rank: MAX_RANK };
+  } catch {
+    return { enabled: false, rank: MAX_RANK };
+  }
+}
+
 export function App() {
+  const [initialPreview] = useState(readInitialPreview);
   const [activeTab, setActiveTab] = useState<AppTab>("quiz");
+  const [isPreviewMode, setIsPreviewMode] = useState(initialPreview.enabled);
+  const [previewRank, setPreviewRank] = useState(initialPreview.rank);
+  const [previewLoading, setPreviewLoading] = useState(false);
   const [player, setPlayer] = useState<PlayerResponse | null>(null);
   const [sessionStatus, setSessionStatus] = useState<SessionStatus>("loading");
   const [sessionError, setSessionError] = useState<string | null>(null);
@@ -112,31 +142,72 @@ export function App() {
     setSessionError(null);
   }, []);
 
-  const loadCurrent = useCallback(async (signal?: AbortSignal) => {
-    const seq = ++currentReqSeqRef.current;
-    try {
-      const response = await fetchCurrentSong({
-        at: atParamRef.current,
-        playerId: playerIdRef.current,
-        signal,
-      });
-      if (seq !== currentReqSeqRef.current) {
-        return;
+  const loadCurrent = useCallback(
+    async (signal?: AbortSignal) => {
+      const seq = ++currentReqSeqRef.current;
+      if (isPreviewMode) {
+        setPreviewLoading(true);
       }
-      const localNowSec = Math.floor(Date.now() / 1000);
-      setClockOffsetSec(response.serverTimeUtc - localNowSec);
-      setNowUtcSec(response.serverTimeUtc);
-      setData(response);
-      setError(null);
-    } catch (err) {
-      if (err instanceof DOMException && err.name === "AbortError") {
-        return;
+      try {
+        const response = await fetchCurrentSong({
+          at: isPreviewMode ? null : atParamRef.current,
+          playerId: playerIdRef.current,
+          isDemo: isPreviewMode,
+          rank: isPreviewMode ? previewRank : null,
+          signal,
+        });
+        if (seq !== currentReqSeqRef.current) {
+          return;
+        }
+        const localNowSec = Math.floor(Date.now() / 1000);
+        setClockOffsetSec(response.serverTimeUtc - localNowSec);
+        setNowUtcSec(response.serverTimeUtc);
+        setData(response);
+        setError(null);
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") {
+          return;
+        }
+        if (seq !== currentReqSeqRef.current) {
+          return;
+        }
+        setError(
+          err instanceof Error ? err.message : "Unable to sync quiz state",
+        );
+      } finally {
+        if (seq === currentReqSeqRef.current) {
+          setPreviewLoading(false);
+        }
       }
-      if (seq !== currentReqSeqRef.current) {
-        return;
-      }
-      setError(err instanceof Error ? err.message : "Unable to sync quiz state");
+    },
+    [isPreviewMode, previewRank],
+  );
+
+  const handleEnterPreview = useCallback(() => {
+    currentReqSeqRef.current += 1;
+    setData(null);
+    setError(null);
+    setIsPreviewMode(true);
+  }, []);
+
+  const handleExitPreview = useCallback(() => {
+    currentReqSeqRef.current += 1;
+    setData(null);
+    setError(null);
+    setPreviewLoading(false);
+    setIsPreviewMode(false);
+  }, []);
+
+  const handleTogglePreview = useCallback(() => {
+    if (isPreviewMode) {
+      handleExitPreview();
+    } else {
+      handleEnterPreview();
     }
+  }, [isPreviewMode, handleEnterPreview, handleExitPreview]);
+
+  const handleJumpToRank = useCallback((nextRank: number) => {
+    setPreviewRank(clampRank(nextRank));
   }, []);
 
   useEffect(() => {
@@ -184,6 +255,12 @@ export function App() {
     const controller = new AbortController();
     void loadCurrent(controller.signal);
 
+    if (isPreviewMode) {
+      return () => {
+        controller.abort();
+      };
+    }
+
     const pollId = window.setInterval(() => {
       void loadCurrent();
     }, POLL_INTERVAL_MS);
@@ -192,7 +269,7 @@ export function App() {
       controller.abort();
       window.clearInterval(pollId);
     };
-  }, [loadCurrent]);
+  }, [isPreviewMode, loadCurrent]);
 
   useEffect(() => {
     const tickId = window.setInterval(() => {
@@ -206,7 +283,12 @@ export function App() {
   }, [clockOffsetSec]);
 
   useEffect(() => {
-    if (!data || data.nextEventUtc === null || atParamRef.current !== null) {
+    if (
+      isPreviewMode ||
+      !data ||
+      data.nextEventUtc === null ||
+      atParamRef.current !== null
+    ) {
       return;
     }
 
@@ -217,10 +299,15 @@ export function App() {
       refreshingEventRef.current = data.nextEventUtc;
       void loadCurrent();
     }
-  }, [data, nowUtcSec, loadCurrent]);
+  }, [isPreviewMode, data, nowUtcSec, loadCurrent]);
 
   const localTz = getLocalTimeZoneName();
   const displayError = error ?? sessionError;
+  const activeData =
+    data &&
+    (isPreviewMode ? data.source === "preview" : data.source !== "preview")
+      ? data
+      : null;
 
   return (
     <>
@@ -228,7 +315,12 @@ export function App() {
         className="app-shell"
         aria-hidden={sessionStatus === "onboarding" ? true : undefined}
       >
-        <Header player={player} onPlayerUpdated={handlePlayerUpdated} />
+        <Header
+          player={player}
+          onPlayerUpdated={handlePlayerUpdated}
+          isPreviewMode={isPreviewMode}
+          onTogglePreview={handleTogglePreview}
+        />
 
         <TabNav
           activeTab={activeTab}
@@ -243,26 +335,40 @@ export function App() {
           className="tab-panel"
           hidden={activeTab !== "quiz"}
         >
+          {isPreviewMode && (
+            <PreviewBar
+              currentRank={previewRank}
+              isLoading={previewLoading}
+              onJumpToRank={handleJumpToRank}
+              onExit={handleExitPreview}
+            />
+          )}
+
           {displayError && (
             <div className="status-banner status-error" role="alert">
               {displayError}
             </div>
           )}
 
-          {!data && !displayError && (
+          {!activeData && !displayError && (
             <section className="card state-card" aria-busy="true">
-              <p className="state-copy">Tuning in to the Top 2000 schedule…</p>
+              <p className="state-copy">
+                {isPreviewMode
+                  ? `Loading preview song #${previewRank}…`
+                  : "Tuning in to the Top 2000 schedule…"}
+              </p>
             </section>
           )}
 
-          {data && data.status === "playing" && data.song && (
+          {activeData && activeData.status === "playing" && activeData.song && (
             <SongCard
-              song={data.song}
-              upcomingSong={data.upcomingSong}
+              key={`${activeData.source}-${activeData.song.rank}`}
+              song={activeData.song}
+              upcomingSong={activeData.upcomingSong}
               nowUtcSec={nowUtcSec}
-              source={data.source}
+              source={activeData.source}
               playerId={player?.id ?? null}
-              attempt={data.attempt}
+              attempt={activeData.attempt}
               onAnswerSubmitted={handleAnswerSubmitted}
               onRefreshCurrent={() => {
                 void loadCurrent();
@@ -270,12 +376,13 @@ export function App() {
             />
           )}
 
-          {data && data.status !== "playing" && (
+          {activeData && activeData.status !== "playing" && (
             <BroadcastState
-              status={data.status}
+              status={activeData.status}
               nowUtcSec={nowUtcSec}
-              nextEventUtc={data.nextEventUtc}
-              upcomingSong={data.upcomingSong}
+              nextEventUtc={activeData.nextEventUtc}
+              upcomingSong={activeData.upcomingSong}
+              onEnterPreview={handleEnterPreview}
             />
           )}
         </div>
@@ -291,6 +398,7 @@ export function App() {
             isActive={activeTab === "leaderboard"}
             currentPlayerId={player?.id ?? null}
             currentPlayerName={player?.displayName ?? null}
+            isDemo={isPreviewMode}
           />
         </div>
 
