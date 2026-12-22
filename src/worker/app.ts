@@ -1,0 +1,20 @@
+import { Hono } from "hono";
+import type { AppBindings, AppDeps } from "./types.ts";
+import { createCurrentRoute } from "./routes/current.ts";
+
+export function createApp(deps: AppDeps = {}) {
+  const app = new Hono<{ Bindings: AppBindings }>();
+
+  app.onError((err, c) => {
+    console.error("Unhandled Worker error:", err);
+    return c.json({ error: "Internal server error" }, 500);
+  });
+
+  app.route("/api/current", createCurrentRoute(deps));
+
+  app.all("/api/*", (c) => {
+    return c.json({ error: "Not found" }, 404);
+  });
+
+  return app;
+}
