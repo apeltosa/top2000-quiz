@@ -7,8 +7,10 @@ import type {
 import { ApiError, fetchCurrentSong, fetchPlayer } from "./api.ts";
 import { BroadcastState } from "./components/BroadcastState.tsx";
 import { Header } from "./components/Header.tsx";
+import { LeaderboardView } from "./components/LeaderboardView.tsx";
 import { OnboardingModal } from "./components/OnboardingModal.tsx";
 import { SongCard } from "./components/SongCard.tsx";
+import { type AppTab, TabNav } from "./components/TabNav.tsx";
 import {
   clearStoredSession,
   loadStoredSession,
@@ -29,6 +31,7 @@ function readQueryAt(): string | null {
 }
 
 export function App() {
+  const [activeTab, setActiveTab] = useState<AppTab>("quiz");
   const [player, setPlayer] = useState<PlayerResponse | null>(null);
   const [sessionStatus, setSessionStatus] = useState<SessionStatus>("loading");
   const [sessionError, setSessionError] = useState<string | null>(null);
@@ -227,41 +230,69 @@ export function App() {
       >
         <Header player={player} onPlayerUpdated={handlePlayerUpdated} />
 
-        {displayError && (
-          <div className="status-banner status-error" role="alert">
-            {displayError}
-          </div>
-        )}
+        <TabNav
+          activeTab={activeTab}
+          onChange={setActiveTab}
+          ariaHidden={sessionStatus === "onboarding"}
+        />
 
-        {!data && !displayError && (
-          <section className="card state-card" aria-busy="true">
-            <p className="state-copy">Tuning in to the Top 2000 schedule…</p>
-          </section>
-        )}
+        <div
+          id="panel-quiz"
+          role="tabpanel"
+          aria-labelledby="tab-quiz"
+          className="tab-panel"
+          hidden={activeTab !== "quiz"}
+        >
+          {displayError && (
+            <div className="status-banner status-error" role="alert">
+              {displayError}
+            </div>
+          )}
 
-        {data && data.status === "playing" && data.song && (
-          <SongCard
-            song={data.song}
-            upcomingSong={data.upcomingSong}
-            nowUtcSec={nowUtcSec}
-            source={data.source}
-            playerId={player?.id ?? null}
-            attempt={data.attempt}
-            onAnswerSubmitted={handleAnswerSubmitted}
-            onRefreshCurrent={() => {
-              void loadCurrent();
-            }}
+          {!data && !displayError && (
+            <section className="card state-card" aria-busy="true">
+              <p className="state-copy">Tuning in to the Top 2000 schedule…</p>
+            </section>
+          )}
+
+          {data && data.status === "playing" && data.song && (
+            <SongCard
+              song={data.song}
+              upcomingSong={data.upcomingSong}
+              nowUtcSec={nowUtcSec}
+              source={data.source}
+              playerId={player?.id ?? null}
+              attempt={data.attempt}
+              onAnswerSubmitted={handleAnswerSubmitted}
+              onRefreshCurrent={() => {
+                void loadCurrent();
+              }}
+            />
+          )}
+
+          {data && data.status !== "playing" && (
+            <BroadcastState
+              status={data.status}
+              nowUtcSec={nowUtcSec}
+              nextEventUtc={data.nextEventUtc}
+              upcomingSong={data.upcomingSong}
+            />
+          )}
+        </div>
+
+        <div
+          id="panel-leaderboard"
+          role="tabpanel"
+          aria-labelledby="tab-leaderboard"
+          className="tab-panel"
+          hidden={activeTab !== "leaderboard"}
+        >
+          <LeaderboardView
+            isActive={activeTab === "leaderboard"}
+            currentPlayerId={player?.id ?? null}
+            currentPlayerName={player?.displayName ?? null}
           />
-        )}
-
-        {data && data.status !== "playing" && (
-          <BroadcastState
-            status={data.status}
-            nowUtcSec={nowUtcSec}
-            nextEventUtc={data.nextEventUtc}
-            upcomingSong={data.upcomingSong}
-          />
-        )}
+        </div>
 
         <footer className="app-footer">
           Synced with server schedule · Local time zone: {localTz}
