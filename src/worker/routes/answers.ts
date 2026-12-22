@@ -6,6 +6,10 @@ import type {
   SubmitAnswerResponse,
 } from "../../shared/types.ts";
 import { gradeAnswer } from "../services/grader.ts";
+import {
+  isEligibleForAiJudge,
+  judgeAnswerWithAi,
+} from "../services/ai-judge.ts";
 import type { AppBindings, AppDeps } from "../types.ts";
 
 export const ANSWER_GRACE_PERIOD_SEC = 15;
@@ -16,6 +20,7 @@ interface SongGradingRow {
   estimated_end_utc: number;
   difficulty: Difficulty;
   points: Points;
+  question: string;
   answer: string;
 }
 
@@ -151,7 +156,7 @@ export function createAnswersRoute(deps: AppDeps = {}) {
 
       const song = await db
         .prepare(
-          `SELECT rank, estimated_start_utc, estimated_end_utc, difficulty, points, answer
+          `SELECT rank, estimated_start_utc, estimated_end_utc, difficulty, points, question, answer
            FROM songs
            WHERE rank = ?1`,
         )
@@ -190,9 +195,25 @@ export function createAnswersRoute(deps: AppDeps = {}) {
         }
       }
 
-      const grade = gradeAnswer(answer, song.answer);
-      const isCorrectInt = grade.isCorrect ? 1 : 0;
-      const pointsAwarded = grade.isCorrect ? song.points : 0;
+      const stage1Grade = gradeAnswer(answer, song.answer);
+      let isCorrect = stage1Grade.isCorrect;
+      let matchMethod: SubmitAnswerResponse["matchMethod"] =
+        stage1Grade.matchMethod;
+
+      if (!isCorrect && isEligibleForAiJudge(answer)) {
+        const aiAccepted = await judgeAnswerWithAi(c.env.AI, {
+          question: song.question,
+          officialAnswer: song.answer,
+          playerAnswer: answer,
+        });
+        if (aiAccepted) {
+          isCorrect = true;
+          matchMethod = "ai";
+        }
+      }
+
+      const isCorrectInt = isCorrect ? 1 : 0;
+      const pointsAwarded = isCorrect ? song.points : 0;
 
       try {
         await db
@@ -209,7 +230,7 @@ export function createAnswersRoute(deps: AppDeps = {}) {
             answer,
             isCorrectInt,
             pointsAwarded,
-            grade.matchMethod,
+            matchMethod,
             isDemoInt,
             submittedAt,
           )
@@ -227,10 +248,10 @@ export function createAnswersRoute(deps: AppDeps = {}) {
       const playerTotals = await loadPlayerTotals(db, playerId, isDemoInt);
 
       const response: SubmitAnswerResponse = {
-        isCorrect: grade.isCorrect,
+        isCorrect,
         pointsAwarded,
         officialAnswer: song.answer,
-        matchMethod: grade.matchMethod,
+        matchMethod,
         submittedAt,
         playerTotals,
       };
