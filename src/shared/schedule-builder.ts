@@ -1,6 +1,8 @@
 import type { Difficulty, Points, RawCsvSong, ScheduledSong } from "./types.ts";
 
 export const DEFAULT_SONG_DURATION_SEC = 230;
+export const MIN_SONG_DURATION_SEC = 90;
+export const MAX_SONG_DURATION_SEC = 900;
 export const DEFAULT_TALK_GAP_SEC = 15;
 export const HOUR_SECONDS = 3600;
 /** Dec 25–31, 2026 are in Central European Time (UTC+01:00, winter time). */
@@ -226,6 +228,34 @@ export function parseCetSlotToUtc(
   return { slotStartUtc, slotEndUtc };
 }
 
+export interface DurationCheckpointLike {
+  durationSec: number;
+}
+
+/**
+ * Builds a `durationLookup` function from a `data/song-durations.json` checkpoint map.
+ * Invalid or non-positive values return `undefined` (falling back to 230s);
+ * valid outliers are clamped to 90–900 seconds.
+ */
+export function createDurationLookup(
+  checkpoint: Record<string, DurationCheckpointLike>,
+): (song: RawCsvSong) => number | undefined {
+  return (song: RawCsvSong): number | undefined => {
+    const key = String(song.rank);
+    if (!Object.prototype.hasOwnProperty.call(checkpoint, key)) {
+      return undefined;
+    }
+    const raw = checkpoint[key]?.durationSec;
+    if (typeof raw !== "number" || !Number.isFinite(raw) || raw <= 0) {
+      return undefined;
+    }
+    return Math.min(
+      MAX_SONG_DURATION_SEC,
+      Math.max(MIN_SONG_DURATION_SEC, Math.round(raw)),
+    );
+  };
+}
+
 export interface BuildScheduleOptions {
   defaultDurationSec?: number;
   talkGapSec?: number;
@@ -277,7 +307,14 @@ export function buildSchedule(
     const slotSpan = group.slotEndUtc - group.slotStartUtc;
 
     const rawDurations = songsInHour.map((song) => {
-      const candidate = options.durationLookup?.(song) ?? defaultDurationSec;
+      const candidate = options.durationLookup?.(song);
+      if (
+        candidate === undefined ||
+        !Number.isFinite(candidate) ||
+        candidate <= 0
+      ) {
+        return defaultDurationSec;
+      }
       return Math.max(1, Math.round(candidate));
     });
 
