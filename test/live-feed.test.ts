@@ -116,6 +116,7 @@ async function getCurrent(app: ReturnType<typeof createApp>) {
 describe("NPO Radio 2 live feed integration", () => {
   beforeEach(async () => {
     await applyTestMigrations(env.DB);
+    await env.DB.prepare("DELETE FROM live_cache").run();
     await seedSongs(buildSchedule(FIXTURE_SONGS), env.DB);
   });
 
