@@ -1,16 +1,30 @@
-import type { LiveMeta } from "../../shared/types.ts";
+import {
+  CET_OFFSET_SEC,
+  HOUR_SECONDS,
+  LIVE_CACHE_TTL_SEC,
+} from "../../shared/constants.ts";
+import { isRecord } from "../../shared/guards.ts";
+import {
+  normalizeText,
+  similarityRatio,
+  stripLeadingArticle,
+} from "../../shared/text-normalize.ts";
+import type { LiveFeedStatus, LiveMeta } from "../../shared/types.ts";
+import { errorMessage, logError, logWarn } from "../utils/log.ts";
+
+export { LIVE_CACHE_TTL_SEC };
 
 export const DEFAULT_NPO_LIVE_FEED_URL = "https://www.nporadio2.nl/api/tracks";
-export const LIVE_CACHE_TTL_SEC = 15;
 export const LIVE_FETCH_TIMEOUT_MS = 3000;
+export const MAX_LIVE_FEED_BYTES = 512 * 1024;
 
-const SLOT_NEIGHBOR_OFFSET_SEC = 3600;
-/** Dec 25–31, 2026 are in Central European Time (UTC+01:00, winter time). */
-const CET_OFFSET_SEC = 3600;
+const SLOT_NEIGHBOR_OFFSET_SEC = HOUR_SECONDS;
 const TRACK_END_GRACE_SEC = 15;
 const MAX_FUTURE_START_SKEW_SEC = 60;
 const MAX_ENDED_AGE_SEC = 120;
 const MAX_OPEN_TRACK_AGE_SEC = 600;
+const LIVE_FUZZY_THRESHOLD = 0.85;
+const MIN_LIVE_FUZZY_LENGTH = 5;
 
 interface ParsedLiveTrack {
   artist: string;
@@ -36,7 +50,7 @@ interface LiveCacheRow {
   raw_artist: string | null;
   raw_title: string | null;
   matched_rank: number | null;
-  status: string;
+  status: LiveFeedStatus;
 }
 
 export type LiveResolution =
@@ -48,10 +62,6 @@ export interface ResolveLiveOptions {
   nowSec: number;
   feedUrl?: string;
   fetchFn?: typeof fetch;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function toNonEmptyString(value: unknown): string | null {
@@ -212,31 +222,11 @@ export function extractActiveTrack(
  * Explicitly folds `ø`/`Ø` and other non-NFD characters before diacritic stripping.
  */
 export function normalizeForLiveMatch(raw: string): string {
-  return raw
-    .replaceAll("ø", "o")
-    .replaceAll("Ø", "o")
-    .replaceAll("æ", "ae")
-    .replaceAll("Æ", "ae")
-    .replaceAll("œ", "oe")
-    .replaceAll("Œ", "oe")
-    .replaceAll("ß", "ss")
-    .replaceAll("ł", "l")
-    .replaceAll("Ł", "l")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/['’‘`´]/g, "")
-    .replace(/&/g, " and ")
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim();
+  return normalizeText(raw);
 }
 
 function stripParentheticals(raw: string): string {
   return raw.replace(/\([^)]*\)/g, " ").replace(/\[[^\]]*\]/g, " ");
-}
-
-function stripLeadingArticle(normalized: string): string {
-  return normalized.replace(/^(?:the|a|an|de|het|een)\s+/, "").trim();
 }
 
 function extractArtistParts(raw: string): string[] {
@@ -254,6 +244,13 @@ function extractArtistParts(raw: string): string[] {
     }
   }
   return Array.from(unique);
+}
+
+function matchesFuzzyPair(a: string, b: string): boolean {
+  if (a.length < MIN_LIVE_FUZZY_LENGTH || b.length < MIN_LIVE_FUZZY_LENGTH) {
+    return false;
+  }
+  return similarityRatio(a, b) >= LIVE_FUZZY_THRESHOLD;
 }
 
 function scoreTitleMatch(liveTitle: string, songTitle: string): number {
@@ -275,6 +272,13 @@ function scoreTitleMatch(liveTitle: string, songTitle: string): number {
   const songCoreNoArticle = stripLeadingArticle(songCore);
   if (liveCoreNoArticle.length >= 2 && liveCoreNoArticle === songCoreNoArticle) {
     return 85;
+  }
+
+  if (
+    matchesFuzzyPair(liveNoArticle, songNoArticle) ||
+    matchesFuzzyPair(liveCoreNoArticle, songCoreNoArticle)
+  ) {
+    return 70;
   }
 
   return 0;
@@ -300,6 +304,12 @@ function scoreArtistMatch(liveArtist: string, songArtist: string): number {
   const songPartSet = new Set(songParts);
   for (const part of liveParts) {
     if (songPartSet.has(part)) return 75;
+  }
+
+  for (const livePart of liveParts) {
+    for (const songPart of songParts) {
+      if (matchesFuzzyPair(livePart, songPart)) return 65;
+    }
   }
 
   return 0;
@@ -347,9 +357,27 @@ async function readLiveCache(db: D1Database): Promise<LiveCacheRow | null> {
       )
       .first<LiveCacheRow>();
   } catch (err) {
-    console.error("Failed to read live_cache:", err);
+    logError("live_cache_read_failed", { error: errorMessage(err) });
     return null;
   }
+}
+
+export async function isLiveCacheMatchedForSong(
+  db: D1Database,
+  songRank: number,
+  nowSec: number,
+  maxAgeSec: number,
+): Promise<boolean> {
+  const cached = await readLiveCache(db);
+  if (!cached) {
+    return false;
+  }
+  return (
+    cached.status === "matched" &&
+    cached.matched_rank === songRank &&
+    nowSec >= cached.fetched_at &&
+    nowSec - cached.fetched_at <= maxAgeSec
+  );
 }
 
 async function writeLiveCache(
@@ -371,8 +399,54 @@ async function writeLiveCache(
       )
       .run();
   } catch (err) {
-    console.error("Failed to write live_cache:", err);
+    logError("live_cache_write_failed", { error: errorMessage(err) });
   }
+}
+
+async function readBoundedJson(
+  res: Response,
+  maxBytes: number = MAX_LIVE_FEED_BYTES,
+): Promise<unknown> {
+  const contentLengthHeader = res.headers.get("content-length");
+  if (contentLengthHeader) {
+    const declaredLength = Number(contentLengthHeader);
+    if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
+      throw new Error(`Live feed response exceeds ${maxBytes} bytes`);
+    }
+  }
+
+  if (!res.body) {
+    const text = await res.text();
+    if (new TextEncoder().encode(text).byteLength > maxBytes) {
+      throw new Error(`Live feed response exceeds ${maxBytes} bytes`);
+    }
+    return JSON.parse(text) as unknown;
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let totalBytes = 0;
+  let text = "";
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) {
+        break;
+      }
+      totalBytes += value.byteLength;
+      if (totalBytes > maxBytes) {
+        await reader.cancel();
+        throw new Error(`Live feed response exceeds ${maxBytes} bytes`);
+      }
+      text += decoder.decode(value, { stream: true });
+    }
+    text += decoder.decode();
+  } finally {
+    reader.releaseLock();
+  }
+
+  return JSON.parse(text) as unknown;
 }
 
 async function loadAdjacentSlotCandidates(
@@ -383,7 +457,7 @@ async function loadAdjacentSlotCandidates(
     .prepare(
       `SELECT rank, artist, title, slot_start_utc, slot_end_utc, estimated_start_utc, estimated_end_utc
        FROM songs
-       WHERE slot_start_utc <= ?1 + ?2 AND slot_end_utc > ?1 - ?2
+       WHERE slot_start_utc < ?1 + ?2 AND slot_end_utc > ?1 - ?2
        ORDER BY slot_start_utc ASC, rank DESC`,
     )
     .bind(nowSec, SLOT_NEIGHBOR_OFFSET_SEC)
@@ -426,6 +500,7 @@ export async function resolveLiveSong(
       headers: { Accept: "application/json" },
     });
     if (!res.ok) {
+      logWarn("live_feed_http_error", { status: res.status });
       await writeLiveCache(db, {
         fetched_at: nowSec,
         raw_artist: null,
@@ -435,9 +510,9 @@ export async function resolveLiveSong(
       });
       return { matched: false };
     }
-    payload = await res.json();
+    payload = await readBoundedJson(res);
   } catch (err) {
-    console.warn("Live feed fetch failed, falling back to schedule:", err);
+    logWarn("live_feed_fetch_failed", { error: errorMessage(err) });
     await writeLiveCache(db, {
       fetched_at: nowSec,
       raw_artist: null,
@@ -465,7 +540,7 @@ export async function resolveLiveSong(
     const candidates = await loadAdjacentSlotCandidates(db, nowSec);
     matchedSong = matchLiveTrackToSong(activeTrack, candidates, nowSec);
   } catch (err) {
-    console.error("Failed to match live track against D1 songs:", err);
+    logError("live_feed_match_failed", { error: errorMessage(err) });
     await writeLiveCache(db, {
       fetched_at: nowSec,
       raw_artist: activeTrack.artist,

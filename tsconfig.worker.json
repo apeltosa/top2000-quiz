@@ -14,5 +14,11 @@
     "allowImportingTsExtensions": true,
     "forceConsistentCasingInFileNames": true
   },
-  "include": ["src/shared/**/*.ts", "src/worker/**/*.ts", "scripts/**/*.ts", "test/**/*.ts"]
+  "include": [
+    "worker-configuration.d.ts",
+    "src/shared/**/*.ts",
+    "src/worker/**/*.ts",
+    "scripts/**/*.ts",
+    "test/**/*.ts"
+  ]
 }

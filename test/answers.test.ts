@@ -535,6 +535,95 @@ describe("POST /api/answers & 1-attempt reveal", () => {
     expect(missingSongRes.status).toBe(404);
   });
 
+  it("rejects oversized answer (>300 chars) and oversized playerId (>64 chars) with 400", async () => {
+    const song = songByRank(2000);
+    const app = createApp({
+      now: () => new Date((song.estimatedStartUtc + 10) * 1000),
+    });
+    const player = await createTestPlayer(app, "Bounds");
+
+    const longAnswerRes = await app.request(
+      "/api/answers",
+      postJson({
+        playerId: player.id,
+        songRank: 2000,
+        answer: "a".repeat(301),
+      }),
+      env,
+      createExecutionContext(),
+    );
+    expect(longAnswerRes.status).toBe(400);
+
+    const longPlayerIdRes = await app.request(
+      "/api/answers",
+      postJson({
+        playerId: "p".repeat(65),
+        songRank: 2000,
+        answer: "Saxophone",
+      }),
+      env,
+      createExecutionContext(),
+    );
+    expect(longPlayerIdRes.status).toBe(400);
+  });
+
+  it("accepts a live submission when fresh live_cache matches the song even if outside the schedule window", async () => {
+    const song2000 = songByRank(2000);
+    const song1995 = songByRank(1995);
+    // Current time is >60s away from #1995's schedule window
+    const nowSec = song2000.estimatedStartUtc + 10;
+    expect(Math.abs(nowSec - song1995.estimatedStartUtc)).toBeGreaterThan(60);
+
+    const app = createApp({
+      now: () => new Date(nowSec * 1000),
+    });
+    const player = await createTestPlayer(app, "LiveDrift");
+
+    // Seed fresh live_cache matching #1995 (within LIVE_CACHE_TTL_SEC + ANSWER_GRACE_PERIOD_SEC = 30s)
+    await env.DB.prepare(
+      `INSERT OR REPLACE INTO live_cache (id, fetched_at, raw_artist, raw_title, matched_rank, status)
+       VALUES (1, ?1, ?2, ?3, ?4, 'matched')`,
+    )
+      .bind(nowSec - 10, song1995.artist, song1995.title, 1995)
+      .run();
+
+    const acceptedRes = await app.request(
+      "/api/answers",
+      postJson({
+        playerId: player.id,
+        songRank: 1995,
+        answer: "Two days",
+      }),
+      env,
+      createExecutionContext(),
+    );
+    expect(acceptedRes.status).toBe(201);
+    const acceptedBody = (await acceptedRes.json()) as SubmitAnswerResponse;
+    expect(acceptedBody.isCorrect).toBe(true);
+    expect(acceptedBody.pointsAwarded).toBe(1);
+
+    // Stale live_cache (>30s old) must NOT bypass schedule window check
+    const stalePlayer = await createTestPlayer(app, "StaleDrift");
+    await env.DB.prepare(
+      `INSERT OR REPLACE INTO live_cache (id, fetched_at, raw_artist, raw_title, matched_rank, status)
+       VALUES (1, ?1, ?2, ?3, ?4, 'matched')`,
+    )
+      .bind(nowSec - 31, song1995.artist, song1995.title, 1995)
+      .run();
+
+    const rejectedRes = await app.request(
+      "/api/answers",
+      postJson({
+        playerId: stalePlayer.id,
+        songRank: 1995,
+        answer: "Two days",
+      }),
+      env,
+      createExecutionContext(),
+    );
+    expect(rejectedRes.status).toBe(409);
+  });
+
   it("supports isDemo submissions outside active windows and keeps demo totals isolated from live totals", async () => {
     const song2000 = songByRank(2000); // Medium (2 pts)
     const app = createApp({
@@ -941,11 +1030,22 @@ describe("gradeAnswer edge cases (2026 CSV)", () => {
       isCorrect: true,
       matchMethod: "exact",
     },
-    // Surname partials & wrong answers
+    // First-name & surname partials & wrong answers
+    { official: "Florence Pugh", submitted: "Florence", isCorrect: true, matchMethod: "partial" },
     { official: "Marvin Gaye", submitted: "Gaye", isCorrect: true, matchMethod: "partial" },
+    { official: "Marvin Gaye", submitted: "Marvin", isCorrect: true, matchMethod: "partial" },
     { official: "David Bowie", submitted: "Bowie", isCorrect: true, matchMethod: "partial" },
     { official: "Carole King", submitted: "King", isCorrect: true, matchMethod: "partial" },
+    { official: "Carole King", submitted: "Carole", isCorrect: true, matchMethod: "partial" },
     { official: "Carole King", submitted: "Beatles", isCorrect: false, matchMethod: "none" },
+    // Generic words must NOT partial-match
+    { official: "Best Song Ever", submitted: "best", isCorrect: false, matchMethod: "none" },
+    { official: "Played Live Band", submitted: "played", isCorrect: false, matchMethod: "none" },
+    { official: "Rock Band", submitted: "band", isCorrect: false, matchMethod: "none" },
+    { official: "Young Woman", submitted: "woman", isCorrect: false, matchMethod: "none" },
+    { official: "Two Days", submitted: "days", isCorrect: false, matchMethod: "none" },
+    // Oversized strings fail safely instead of crashing
+    { official: "Moscow", submitted: "x".repeat(400), isCorrect: false, matchMethod: "none" },
     // Short garbage rejected
     { official: "Moscow (Red Square)", submitted: "a", isCorrect: false, matchMethod: "none" },
     { official: "X&Y", submitted: "x", isCorrect: false, matchMethod: "none" },

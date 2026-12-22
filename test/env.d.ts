@@ -2,10 +2,6 @@
 
 declare namespace Cloudflare {
   interface Env {
-    DB: D1Database;
-    AI: Ai;
-    ASSETS: Fetcher;
-    NPO_LIVE_FEED_URL: string;
     TEST_MIGRATIONS: Array<{ name: string; queries: string[] }>;
   }
 }

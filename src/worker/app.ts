@@ -4,12 +4,17 @@ import { createAnswersRoute } from "./routes/answers.ts";
 import { createCurrentRoute } from "./routes/current.ts";
 import { createLeaderboardRoute } from "./routes/leaderboard.ts";
 import { createPlayersRoute } from "./routes/players.ts";
+import { errorMessage, logError } from "./utils/log.ts";
 
 export function createApp(deps: AppDeps = {}) {
   const app = new Hono<{ Bindings: AppBindings }>();
 
   app.onError((err, c) => {
-    console.error("Unhandled Worker error:", err);
+    logError("worker_unhandled_error", {
+      method: c.req.method,
+      path: c.req.path,
+      error: errorMessage(err),
+    });
     return c.json({ error: "Internal server error" }, 500);
   });
 

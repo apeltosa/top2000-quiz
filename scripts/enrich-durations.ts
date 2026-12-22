@@ -1,6 +1,14 @@
-export const DEFAULT_DURATION_SEC = 230;
-export const MIN_DURATION_SEC = 90;
-export const MAX_DURATION_SEC = 900;
+import {
+  DEFAULT_SONG_DURATION_SEC,
+  MAX_SONG_DURATION_SEC,
+  MIN_SONG_DURATION_SEC,
+} from "../src/shared/constants.ts";
+import { isRecord } from "../src/shared/guards.ts";
+import { normalizeText } from "../src/shared/text-normalize.ts";
+
+export const DEFAULT_DURATION_SEC = DEFAULT_SONG_DURATION_SEC;
+export const MIN_DURATION_SEC = MIN_SONG_DURATION_SEC;
+export const MAX_DURATION_SEC = MAX_SONG_DURATION_SEC;
 export const DEFAULT_DELAY_MS = 250;
 export const DEFAULT_CHECKPOINT_PATH = "data/song-durations.json";
 export const DEFAULT_CSV_PATH =
@@ -91,15 +99,7 @@ export function stripEditionSuffix(title: string): string {
 }
 
 export function normalizeForMatch(text: string): string {
-  return text
-    .replace(/[øØ]/g, "o")
-    .replace(/ß/g, "ss")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[’'`]/g, "")
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim();
+  return normalizeText(text);
 }
 
 function tokenOverlapScore(expected: string, actual: string): number {
@@ -150,10 +150,6 @@ function pickBestTrackMatch(
   }
 
   return bestScore >= 0.55 ? best : null;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 async function queryDeezer(

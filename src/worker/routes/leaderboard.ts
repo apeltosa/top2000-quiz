@@ -4,6 +4,7 @@ import type {
   LeaderboardResponse,
 } from "../../shared/types.ts";
 import type { AppBindings } from "../types.ts";
+import { parseDemoParam } from "../utils/params.ts";
 
 interface LeaderboardRow {
   player_id: string;
@@ -42,18 +43,6 @@ const LEADERBOARD_SQL = `
     p.created_at ASC
 `;
 
-function parseDemoParam(
-  raw: string | undefined,
-): { ok: true; isDemo: boolean } | { ok: false; error: string } {
-  if (raw === undefined || raw === "" || raw === "0") {
-    return { ok: true, isDemo: false };
-  }
-  if (raw === "1") {
-    return { ok: true, isDemo: true };
-  }
-  return { ok: false, error: "demo query parameter must be 0 or 1" };
-}
-
 export function createLeaderboardRoute() {
   const route = new Hono<{ Bindings: AppBindings }>();
 
@@ -65,34 +54,29 @@ export function createLeaderboardRoute() {
 
     const isDemoInt: 0 | 1 = parsedDemo.isDemo ? 1 : 0;
 
-    try {
-      const result = await c.env.DB.prepare(LEADERBOARD_SQL)
-        .bind(isDemoInt)
-        .all<LeaderboardRow>();
+    const result = await c.env.DB.prepare(LEADERBOARD_SQL)
+      .bind(isDemoInt)
+      .all<LeaderboardRow>();
 
-      const players: LeaderboardEntry[] = (result.results ?? []).map(
-        (row, index) => ({
-          rank: index + 1,
-          playerId: row.player_id,
-          displayName: row.display_name,
-          totalPoints: row.total_points,
-          correctCount: row.correct_count,
-          easyCount: row.easy_count,
-          mediumCount: row.medium_count,
-          hardCount: row.hard_count,
-          lastCorrectAt: row.last_correct_at,
-        }),
-      );
+    const players: LeaderboardEntry[] = (result.results ?? []).map(
+      (row, index) => ({
+        rank: index + 1,
+        playerId: row.player_id,
+        displayName: row.display_name,
+        totalPoints: row.total_points,
+        correctCount: row.correct_count,
+        easyCount: row.easy_count,
+        mediumCount: row.medium_count,
+        hardCount: row.hard_count,
+        lastCorrectAt: row.last_correct_at,
+      }),
+    );
 
-      const response: LeaderboardResponse = {
-        isDemo: parsedDemo.isDemo,
-        players,
-      };
-      return c.json(response);
-    } catch (err) {
-      console.error("Failed to load leaderboard:", err);
-      return c.json({ error: "Failed to load leaderboard" }, 500);
-    }
+    const response: LeaderboardResponse = {
+      isDemo: parsedDemo.isDemo,
+      players,
+    };
+    return c.json(response);
   });
 
   return route;

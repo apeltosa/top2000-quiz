@@ -1,7 +1,10 @@
 import { Hono } from "hono";
+import { MAX_RANK, MIN_RANK } from "../../shared/constants.ts";
 import type {
   CurrentSongResponse,
+  CurrentSource,
   Difficulty,
+  LiveMeta,
   MatchMethod,
   PlayerAttempt,
   Points,
@@ -10,6 +13,7 @@ import type {
 } from "../../shared/types.ts";
 import type { AppBindings, AppDeps } from "../types.ts";
 import { LIVE_CACHE_TTL_SEC, resolveLiveSong } from "../services/live-feed.ts";
+import { parseDemoParam } from "../utils/params.ts";
 
 interface SongRow {
   rank: number;
@@ -172,39 +176,59 @@ function parseAtParam(
   return { ok: true, epochSec: Math.floor(parsedMs / 1000) };
 }
 
-const DEFAULT_PREVIEW_RANK = 2000;
-const MIN_PREVIEW_RANK = 1;
-const MAX_PREVIEW_RANK = 2000;
+async function buildPlayingResponse(params: {
+  db: D1Database;
+  row: SongRow;
+  upcomingRow: UpcomingSongRow | null;
+  source: CurrentSource;
+  isDemoInt: 0 | 1;
+  playerId: string | null;
+  serverTimeUtc: number;
+  broadcastStartUtc: number | null;
+  broadcastEndUtc: number | null;
+  nextEventUtc: number | null;
+  liveMeta?: LiveMeta;
+}): Promise<CurrentSongResponse> {
+  const { attempt, officialAnswer } = await lookupAttempt(
+    params.db,
+    params.playerId,
+    params.row.rank,
+    params.isDemoInt,
+  );
+  const song = toPublicSong(params.row);
+  if (attempt !== null && officialAnswer !== null) {
+    song.officialAnswer = officialAnswer;
+  }
 
-function parseDemoParam(
-  raw: string | undefined,
-): { ok: true; isDemo: boolean } | { ok: false; error: string } {
-  if (raw === undefined || raw === "" || raw === "0") {
-    return { ok: true, isDemo: false };
-  }
-  if (raw === "1") {
-    return { ok: true, isDemo: true };
-  }
-  return { ok: false, error: "demo query parameter must be 0 or 1" };
+  return {
+    status: "playing",
+    source: params.source,
+    serverTimeUtc: params.serverTimeUtc,
+    broadcastStartUtc: params.broadcastStartUtc,
+    broadcastEndUtc: params.broadcastEndUtc,
+    song,
+    upcomingSong: params.upcomingRow
+      ? toUpcomingSong(params.upcomingRow)
+      : null,
+    nextEventUtc: params.nextEventUtc,
+    attempt,
+    ...(params.liveMeta ? { liveMeta: params.liveMeta } : {}),
+  };
 }
 
 function parsePreviewRankParam(
   raw: string | undefined,
 ): { ok: true; rank: number } | { ok: false; error: string } {
   if (raw === undefined || raw.trim() === "") {
-    return { ok: true, rank: DEFAULT_PREVIEW_RANK };
+    return { ok: true, rank: MAX_RANK };
   }
   const trimmed = raw.trim();
   if (!/^\d+$/.test(trimmed)) {
-    return { ok: false, error: "rank must be an integer between 1 and 2000" };
+    return { ok: false, error: `rank must be an integer between ${MIN_RANK} and ${MAX_RANK}` };
   }
   const rank = Number(trimmed);
-  if (
-    !Number.isSafeInteger(rank) ||
-    rank < MIN_PREVIEW_RANK ||
-    rank > MAX_PREVIEW_RANK
-  ) {
-    return { ok: false, error: "rank must be an integer between 1 and 2000" };
+  if (!Number.isSafeInteger(rank) || rank < MIN_RANK || rank > MAX_RANK) {
+    return { ok: false, error: `rank must be an integer between ${MIN_RANK} and ${MAX_RANK}` };
   }
   return { ok: true, rank };
 }
@@ -232,251 +256,219 @@ export function createCurrentRoute(deps: AppDeps = {}) {
       rawPlayerId && rawPlayerId.trim() !== "" ? rawPlayerId.trim() : null;
     const db = c.env.DB;
 
-    try {
-      const bounds = await db
+    const bounds = await db
+      .prepare(
+        "SELECT MIN(slot_start_utc) AS start_utc, MAX(slot_end_utc) AS end_utc FROM songs",
+      )
+      .first<BroadcastBoundsRow>();
+
+    const broadcastStartUtc = bounds?.start_utc ?? null;
+    const broadcastEndUtc = bounds?.end_utc ?? null;
+
+    if (parsedDemo.isDemo) {
+      const parsedRank = parsePreviewRankParam(c.req.query("rank"));
+      if (!parsedRank.ok) {
+        return c.json({ error: parsedRank.error }, 400);
+      }
+
+      const previewRow = await db
         .prepare(
-          "SELECT MIN(slot_start_utc) AS start_utc, MAX(slot_end_utc) AS end_utc FROM songs",
+          `SELECT ${PUBLIC_SONG_COLUMNS} FROM songs WHERE rank = ?1 LIMIT 1`,
         )
-        .first<BroadcastBoundsRow>();
-
-      const broadcastStartUtc = bounds?.start_utc ?? null;
-      const broadcastEndUtc = bounds?.end_utc ?? null;
-
-      if (parsedDemo.isDemo) {
-        const parsedRank = parsePreviewRankParam(c.req.query("rank"));
-        if (!parsedRank.ok) {
-          return c.json({ error: parsedRank.error }, 400);
-        }
-
-        const previewRow = await db
-          .prepare(
-            `SELECT ${PUBLIC_SONG_COLUMNS} FROM songs WHERE rank = ?1 LIMIT 1`,
-          )
-          .bind(parsedRank.rank)
-          .first<SongRow>();
-
-        if (!previewRow) {
-          return c.json({ error: "Song not found" }, 404);
-        }
-
-        const upcomingRow =
-          previewRow.rank > MIN_PREVIEW_RANK
-            ? await db
-                .prepare(
-                  `SELECT ${UPCOMING_SONG_COLUMNS} FROM songs WHERE rank = ?1 LIMIT 1`,
-                )
-                .bind(previewRow.rank - 1)
-                .first<UpcomingSongRow>()
-            : null;
-
-        const { attempt, officialAnswer } = await lookupAttempt(
-          db,
-          playerId,
-          previewRow.rank,
-          1,
-        );
-        const song = toPublicSong(previewRow);
-        if (attempt !== null && officialAnswer !== null) {
-          song.officialAnswer = officialAnswer;
-        }
-
-        const response: CurrentSongResponse = {
-          status: "playing",
-          source: "preview",
-          serverTimeUtc,
-          broadcastStartUtc,
-          broadcastEndUtc,
-          song,
-          upcomingSong: upcomingRow ? toUpcomingSong(upcomingRow) : null,
-          nextEventUtc: null,
-          attempt,
-        };
-        return c.json(response);
-      }
-
-      if (broadcastStartUtc === null || broadcastEndUtc === null) {
-        const emptyResponse: CurrentSongResponse = {
-          status: "pre_broadcast",
-          source: "schedule",
-          serverTimeUtc,
-          broadcastStartUtc: null,
-          broadcastEndUtc: null,
-          song: null,
-          upcomingSong: null,
-          nextEventUtc: null,
-          attempt: null,
-        };
-        return c.json(emptyResponse);
-      }
-
-      if (serverTimeUtc < broadcastStartUtc) {
-        const firstSong = await db
-          .prepare(
-            `SELECT ${UPCOMING_SONG_COLUMNS} FROM songs ORDER BY estimated_start_utc ASC, rank DESC LIMIT 1`,
-          )
-          .first<UpcomingSongRow>();
-
-        const response: CurrentSongResponse = {
-          status: "pre_broadcast",
-          source: "schedule",
-          serverTimeUtc,
-          broadcastStartUtc,
-          broadcastEndUtc,
-          song: null,
-          upcomingSong: firstSong ? toUpcomingSong(firstSong) : null,
-          nextEventUtc: broadcastStartUtc,
-          attempt: null,
-        };
-        return c.json(response);
-      }
-
-      if (serverTimeUtc >= broadcastEndUtc) {
-        const response: CurrentSongResponse = {
-          status: "post_broadcast",
-          source: "schedule",
-          serverTimeUtc,
-          broadcastStartUtc,
-          broadcastEndUtc,
-          song: null,
-          upcomingSong: null,
-          nextEventUtc: null,
-          attempt: null,
-        };
-        return c.json(response);
-      }
-
-      if (!hasExplicitAt) {
-        const liveResult = await resolveLiveSong({
-          db,
-          nowSec: serverTimeUtc,
-          feedUrl: c.env.NPO_LIVE_FEED_URL,
-          fetchFn: deps.fetchLiveFeed,
-        });
-
-        if (liveResult.matched) {
-          const liveRow = await db
-            .prepare(
-              `SELECT ${PUBLIC_SONG_COLUMNS} FROM songs WHERE rank = ?1 LIMIT 1`,
-            )
-            .bind(liveResult.rank)
-            .first<SongRow>();
-
-          if (liveRow) {
-            const upcomingRow = await db
-              .prepare(
-                `SELECT ${UPCOMING_SONG_COLUMNS} FROM songs
-                 WHERE estimated_start_utc >= ?1
-                 ORDER BY estimated_start_utc ASC, rank DESC
-                 LIMIT 1`,
-              )
-              .bind(liveRow.estimated_end_utc)
-              .first<UpcomingSongRow>();
-
-            const nextEventUtc =
-              liveRow.estimated_end_utc > serverTimeUtc
-                ? liveRow.estimated_end_utc
-                : serverTimeUtc + LIVE_CACHE_TTL_SEC;
-
-            const { attempt, officialAnswer } = await lookupAttempt(
-              db,
-              playerId,
-              liveRow.rank,
-              0,
-            );
-            const song = toPublicSong(liveRow);
-            if (attempt !== null && officialAnswer !== null) {
-              song.officialAnswer = officialAnswer;
-            }
-
-            const response: CurrentSongResponse = {
-              status: "playing",
-              source: "live",
-              serverTimeUtc,
-              broadcastStartUtc,
-              broadcastEndUtc,
-              song,
-              upcomingSong: upcomingRow ? toUpcomingSong(upcomingRow) : null,
-              nextEventUtc,
-              attempt,
-              liveMeta: liveResult.liveMeta,
-            };
-            return c.json(response);
-          }
-        }
-      }
-
-      const activeRow = await db
-        .prepare(
-          `SELECT ${PUBLIC_SONG_COLUMNS} FROM songs
-           WHERE estimated_start_utc <= ?1 AND ?1 < estimated_end_utc
-           ORDER BY estimated_start_utc DESC, rank DESC
-           LIMIT 1`,
-        )
-        .bind(serverTimeUtc)
+        .bind(parsedRank.rank)
         .first<SongRow>();
 
-      if (activeRow) {
-        const upcomingRow = await db
-          .prepare(
-            `SELECT ${UPCOMING_SONG_COLUMNS} FROM songs
-             WHERE estimated_start_utc >= ?1
-             ORDER BY estimated_start_utc ASC, rank DESC
-             LIMIT 1`,
-          )
-          .bind(activeRow.estimated_end_utc)
-          .first<UpcomingSongRow>();
+      if (!previewRow) {
+        return c.json({ error: "Song not found" }, 404);
+      }
 
-        const { attempt, officialAnswer } = await lookupAttempt(
+      const upcomingRow =
+        previewRow.rank > MIN_RANK
+          ? await db
+              .prepare(
+                `SELECT ${UPCOMING_SONG_COLUMNS} FROM songs WHERE rank = ?1 LIMIT 1`,
+              )
+              .bind(previewRow.rank - 1)
+              .first<UpcomingSongRow>()
+          : null;
+
+      return c.json(
+        await buildPlayingResponse({
           db,
+          row: previewRow,
+          upcomingRow,
+          source: "preview",
+          isDemoInt: 1,
           playerId,
-          activeRow.rank,
-          0,
-        );
-        const song = toPublicSong(activeRow);
-        if (attempt !== null && officialAnswer !== null) {
-          song.officialAnswer = officialAnswer;
-        }
-
-        const response: CurrentSongResponse = {
-          status: "playing",
-          source: "schedule",
           serverTimeUtc,
           broadcastStartUtc,
           broadcastEndUtc,
-          song,
-          upcomingSong: upcomingRow ? toUpcomingSong(upcomingRow) : null,
-          nextEventUtc: activeRow.estimated_end_utc,
-          attempt,
-        };
-        return c.json(response);
-      }
+          nextEventUtc: null,
+        }),
+      );
+    }
 
-      const nextRow = await db
+    if (broadcastStartUtc === null || broadcastEndUtc === null) {
+      const emptyResponse: CurrentSongResponse = {
+        status: "pre_broadcast",
+        source: "schedule",
+        serverTimeUtc,
+        broadcastStartUtc: null,
+        broadcastEndUtc: null,
+        song: null,
+        upcomingSong: null,
+        nextEventUtc: null,
+        attempt: null,
+      };
+      return c.json(emptyResponse);
+    }
+
+    if (serverTimeUtc < broadcastStartUtc) {
+      const firstSong = await db
         .prepare(
-          `SELECT ${UPCOMING_SONG_COLUMNS} FROM songs
-           WHERE estimated_start_utc > ?1
-           ORDER BY estimated_start_utc ASC, rank DESC
-           LIMIT 1`,
+          `SELECT ${UPCOMING_SONG_COLUMNS} FROM songs ORDER BY estimated_start_utc ASC, rank DESC LIMIT 1`,
         )
-        .bind(serverTimeUtc)
         .first<UpcomingSongRow>();
 
       const response: CurrentSongResponse = {
-        status: "intermission",
+        status: "pre_broadcast",
         source: "schedule",
         serverTimeUtc,
         broadcastStartUtc,
         broadcastEndUtc,
         song: null,
-        upcomingSong: nextRow ? toUpcomingSong(nextRow) : null,
-        nextEventUtc: nextRow ? nextRow.estimated_start_utc : broadcastEndUtc,
+        upcomingSong: firstSong ? toUpcomingSong(firstSong) : null,
+        nextEventUtc: broadcastStartUtc,
         attempt: null,
       };
       return c.json(response);
-    } catch (err) {
-      console.error("Failed to load current song:", err);
-      return c.json({ error: "Failed to load current song" }, 500);
     }
+
+    if (serverTimeUtc >= broadcastEndUtc) {
+      const response: CurrentSongResponse = {
+        status: "post_broadcast",
+        source: "schedule",
+        serverTimeUtc,
+        broadcastStartUtc,
+        broadcastEndUtc,
+        song: null,
+        upcomingSong: null,
+        nextEventUtc: null,
+        attempt: null,
+      };
+      return c.json(response);
+    }
+
+    if (!hasExplicitAt) {
+      const liveResult = await resolveLiveSong({
+        db,
+        nowSec: serverTimeUtc,
+        feedUrl: c.env.NPO_LIVE_FEED_URL,
+        fetchFn: deps.fetchLiveFeed,
+      });
+
+      if (liveResult.matched) {
+        const liveRow = await db
+          .prepare(
+            `SELECT ${PUBLIC_SONG_COLUMNS} FROM songs WHERE rank = ?1 LIMIT 1`,
+          )
+          .bind(liveResult.rank)
+          .first<SongRow>();
+
+        if (liveRow) {
+          const upcomingRow = await db
+            .prepare(
+              `SELECT ${UPCOMING_SONG_COLUMNS} FROM songs
+               WHERE estimated_start_utc >= ?1
+               ORDER BY estimated_start_utc ASC, rank DESC
+               LIMIT 1`,
+            )
+            .bind(liveRow.estimated_end_utc)
+            .first<UpcomingSongRow>();
+
+          const nextEventUtc =
+            liveRow.estimated_end_utc > serverTimeUtc
+              ? liveRow.estimated_end_utc
+              : serverTimeUtc + LIVE_CACHE_TTL_SEC;
+
+          return c.json(
+            await buildPlayingResponse({
+              db,
+              row: liveRow,
+              upcomingRow,
+              source: "live",
+              isDemoInt: 0,
+              playerId,
+              serverTimeUtc,
+              broadcastStartUtc,
+              broadcastEndUtc,
+              nextEventUtc,
+              liveMeta: liveResult.liveMeta,
+            }),
+          );
+        }
+      }
+    }
+
+    const activeRow = await db
+      .prepare(
+        `SELECT ${PUBLIC_SONG_COLUMNS} FROM songs
+         WHERE estimated_start_utc <= ?1 AND ?1 < estimated_end_utc
+         ORDER BY estimated_start_utc DESC, rank DESC
+         LIMIT 1`,
+      )
+      .bind(serverTimeUtc)
+      .first<SongRow>();
+
+    if (activeRow) {
+      const upcomingRow = await db
+        .prepare(
+          `SELECT ${UPCOMING_SONG_COLUMNS} FROM songs
+           WHERE estimated_start_utc >= ?1
+           ORDER BY estimated_start_utc ASC, rank DESC
+           LIMIT 1`,
+        )
+        .bind(activeRow.estimated_end_utc)
+        .first<UpcomingSongRow>();
+
+      return c.json(
+        await buildPlayingResponse({
+          db,
+          row: activeRow,
+          upcomingRow,
+          source: "schedule",
+          isDemoInt: 0,
+          playerId,
+          serverTimeUtc,
+          broadcastStartUtc,
+          broadcastEndUtc,
+          nextEventUtc: activeRow.estimated_end_utc,
+        }),
+      );
+    }
+
+    const nextRow = await db
+      .prepare(
+        `SELECT ${UPCOMING_SONG_COLUMNS} FROM songs
+         WHERE estimated_start_utc > ?1
+         ORDER BY estimated_start_utc ASC, rank DESC
+         LIMIT 1`,
+      )
+      .bind(serverTimeUtc)
+      .first<UpcomingSongRow>();
+
+    const response: CurrentSongResponse = {
+      status: "intermission",
+      source: "schedule",
+      serverTimeUtc,
+      broadcastStartUtc,
+      broadcastEndUtc,
+      song: null,
+      upcomingSong: nextRow ? toUpcomingSong(nextRow) : null,
+      nextEventUtc: nextRow ? nextRow.estimated_start_utc : broadcastEndUtc,
+      attempt: null,
+    };
+    return c.json(response);
   });
 
   return route;

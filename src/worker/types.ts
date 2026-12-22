@@ -1,9 +1,8 @@
-export interface AppBindings {
-  DB: D1Database;
-  AI: Ai;
-  ASSETS: Fetcher;
-  NPO_LIVE_FEED_URL: string;
-}
+import type { AiJudgeBinding } from "./services/ai-judge.ts";
+
+export type AppBindings = Omit<Env, "AI"> & {
+  AI?: AiJudgeBinding;
+};
 
 export interface AppDeps {
   now?: () => Date;

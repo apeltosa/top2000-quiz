@@ -41,6 +41,17 @@ export function LeaderboardView({
   const [error, setError] = useState<string | null>(null);
   const [lastUpdatedSec, setLastUpdatedSec] = useState<number | null>(null);
   const reqSeqRef = useRef(0);
+  const prevIsDemoRef = useRef(isDemo);
+
+  useEffect(() => {
+    if (prevIsDemoRef.current !== isDemo) {
+      prevIsDemoRef.current = isDemo;
+      reqSeqRef.current += 1;
+      setPlayers(null);
+      setError(null);
+      setLastUpdatedSec(null);
+    }
+  }, [isDemo]);
 
   const loadLeaderboard = useCallback(
     async (signal?: AbortSignal) => {
@@ -49,7 +60,6 @@ export function LeaderboardView({
       try {
         const response = await fetchLeaderboard({
           isDemo,
-          playerId: currentPlayerId,
           signal,
         });
         if (seq !== reqSeqRef.current) {
@@ -74,7 +84,7 @@ export function LeaderboardView({
         }
       }
     },
-    [currentPlayerId, isDemo],
+    [isDemo],
   );
 
   useEffect(() => {

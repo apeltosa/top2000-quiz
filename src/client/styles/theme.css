@@ -1955,7 +1955,10 @@ body {
   .btn-header-save,
   .btn-refresh,
   .tab-button,
-  .field-input {
+  .field-input,
+  .preview-header-toggle,
+  .preview-cta-btn,
+  .preview-btn {
     transition: none !important;
   }
 

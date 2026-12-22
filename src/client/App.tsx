@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ANSWER_GRACE_PERIOD_SEC, MAX_RANK, MIN_RANK } from "../shared/constants.ts";
 import type {
   CurrentSongResponse,
   Difficulty,
@@ -15,11 +16,7 @@ import { CelebrationOverlay } from "./components/CelebrationOverlay.tsx";
 import { Header } from "./components/Header.tsx";
 import { LeaderboardView } from "./components/LeaderboardView.tsx";
 import { OnboardingModal } from "./components/OnboardingModal.tsx";
-import {
-  MAX_RANK,
-  MIN_RANK,
-  PreviewBar,
-} from "./components/PreviewBar.tsx";
+import { PreviewBar } from "./components/PreviewBar.tsx";
 import { SongCard } from "./components/SongCard.tsx";
 import { type AppTab, TabNav } from "./components/TabNav.tsx";
 import {
@@ -201,6 +198,7 @@ export function App() {
 
   const handleEnterPreview = useCallback(() => {
     currentReqSeqRef.current += 1;
+    setCelebration(null);
     setData(null);
     setError(null);
     setIsPreviewMode(true);
@@ -208,6 +206,7 @@ export function App() {
 
   const handleExitPreview = useCallback(() => {
     currentReqSeqRef.current += 1;
+    setCelebration(null);
     setData(null);
     setError(null);
     setPreviewLoading(false);
@@ -225,18 +224,6 @@ export function App() {
   const handleJumpToRank = useCallback((nextRank: number) => {
     setPreviewRank(clampRank(nextRank));
   }, []);
-
-  useEffect(() => {
-    if (!player?.id) {
-      return;
-    }
-    playerIdRef.current = player.id;
-    const controller = new AbortController();
-    void loadCurrent(controller.signal);
-    return () => {
-      controller.abort();
-    };
-  }, [player?.id, loadCurrent]);
 
   const handleDismissCelebration = useCallback(() => {
     setCelebration(null);
@@ -284,6 +271,14 @@ export function App() {
   );
 
   useEffect(() => {
+    if (sessionStatus === "loading") {
+      return;
+    }
+
+    if (player?.id) {
+      playerIdRef.current = player.id;
+    }
+
     const controller = new AbortController();
     void loadCurrent(controller.signal);
 
@@ -301,7 +296,7 @@ export function App() {
       controller.abort();
       window.clearInterval(pollId);
     };
-  }, [isPreviewMode, loadCurrent]);
+  }, [sessionStatus, isPreviewMode, player?.id, loadCurrent]);
 
   useEffect(() => {
     const tickId = window.setInterval(() => {
@@ -324,11 +319,19 @@ export function App() {
       return;
     }
 
+    const graceSec =
+      data.source === "schedule" &&
+      data.status === "playing" &&
+      data.attempt === null
+        ? ANSWER_GRACE_PERIOD_SEC
+        : 0;
+    const targetRefreshUtc = data.nextEventUtc + graceSec;
+
     if (
-      nowUtcSec >= data.nextEventUtc &&
-      refreshingEventRef.current !== data.nextEventUtc
+      nowUtcSec >= targetRefreshUtc &&
+      refreshingEventRef.current !== targetRefreshUtc
     ) {
-      refreshingEventRef.current = data.nextEventUtc;
+      refreshingEventRef.current = targetRefreshUtc;
       void loadCurrent();
     }
   }, [isPreviewMode, data, nowUtcSec, loadCurrent]);
@@ -395,7 +398,7 @@ export function App() {
 
           {activeData && activeData.status === "playing" && activeData.song && (
             <SongCard
-              key={`${activeData.source}-${activeData.song.rank}`}
+              key={`${isPreviewMode ? "preview" : "live"}-${activeData.song.rank}`}
               song={activeData.song}
               upcomingSong={activeData.upcomingSong}
               nowUtcSec={nowUtcSec}

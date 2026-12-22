@@ -1,4 +1,9 @@
 import type { MatchMethod } from "../../shared/types.ts";
+import {
+  normalizeText as baseNormalizeText,
+  similarityRatio,
+  stripLeadingArticle,
+} from "../../shared/text-normalize.ts";
 
 export interface GradeResult {
   isCorrect: boolean;
@@ -8,20 +13,6 @@ export interface GradeResult {
 const FUZZY_THRESHOLD = 0.8;
 const MIN_FUZZY_LENGTH = 4;
 const MIN_PARTIAL_TOKEN_LENGTH = 4;
-
-const SPECIAL_CHAR_MAP: Record<string, string> = {
-  ø: "o",
-  ß: "ss",
-  æ: "ae",
-  œ: "oe",
-  đ: "d",
-  ð: "d",
-  þ: "th",
-  ł: "l",
-  ı: "i",
-};
-
-const LEADING_ARTICLES = /^(?:the|a|an|de|het|een)\s+/;
 
 const NUMBER_WORDS: Record<string, string> = {
   zero: "0",
@@ -149,42 +140,97 @@ const UNIT_WORDS = new Set([
   "hundred",
 ]);
 
+const PARTIAL_GENERIC_WORDS = new Set([
+  "best",
+  "played",
+  "band",
+  "woman",
+  "british",
+  "royal",
+  "competitive",
+  "north",
+  "south",
+  "east",
+  "west",
+  "night",
+  "school",
+  "official",
+  "original",
+  "first",
+  "last",
+  "great",
+  "good",
+  "high",
+  "long",
+  "real",
+  "black",
+  "white",
+  "blue",
+  "green",
+  "gold",
+  "silver",
+  "young",
+  "live",
+  "dead",
+  "love",
+  "music",
+  "film",
+  "movie",
+  "radio",
+  "world",
+  "city",
+  "town",
+  "life",
+  "free",
+  "dark",
+  "light",
+  "single",
+  "double",
+  "main",
+  "side",
+  "home",
+  "house",
+  "room",
+  "street",
+  "road",
+  "name",
+  "word",
+  "part",
+  "play",
+  "game",
+  "show",
+  "star",
+  "rock",
+  "jazz",
+  "soul",
+  "folk",
+  "punk",
+  "funk",
+  "disco",
+  "blues",
+  "country",
+  "troubled",
+  "academy",
+  "pressure",
+  "makes",
+  "diamonds",
+]);
+
 const PAREN_PREFIX_RE =
   /^(?:or|by|played by|performed by|sung by|written by|inspired by|also known as|aka|e\.g\.|i\.e\.)\s+/i;
 
-function foldSpecialChars(input: string): string {
-  let out = "";
-  for (const ch of input) {
-    const mapped = SPECIAL_CHAR_MAP[ch];
-    out += mapped !== undefined ? mapped : ch;
-  }
-  return out;
-}
-
 export function normalizeText(input: string): string {
-  let text = input.toLowerCase();
-  text = foldSpecialChars(text);
-  text = text.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-  text = text.replace(/[\u2018\u2019\u201A\u201B`]/g, "'");
-  text = text.replace(/[\u201C\u201D\u201E\u201F"]/g, " ");
-  text = text.replace(/&/g, " and ");
-  // Remove apostrophes inside words so "youth's" / "freewheelin'" normalize smoothly
-  text = text.replace(/'/g, "");
-  text = text.replace(/[^a-z0-9\s]/g, " ");
-  text = text.replace(/\s+/g, " ").trim();
-
-  if (text.length === 0) {
+  const base = baseNormalizeText(input);
+  if (base.length === 0) {
     return "";
   }
 
-  const tokens = text
+  const mapped = base
     .split(" ")
-    .map((tok) => NUMBER_WORDS[tok] ?? tok);
+    .map((tok) => NUMBER_WORDS[tok] ?? tok)
+    .join(" ");
 
-  text = tokens.join(" ");
-  text = text.replace(LEADING_ARTICLES, "").trim();
-
-  return text;
+  return stripLeadingArticle(mapped);
 }
 
 function addVariant(set: Set<string>, raw: string): void {
@@ -261,56 +307,13 @@ function extractVariants(official: string): Set<string> {
   return variants;
 }
 
-/**
- * Optimal string alignment (restricted Damerau-Levenshtein) distance:
- * counts insertions, deletions, substitutions, and adjacent transpositions.
- */
-function damerauLevenshteinDistance(a: string, b: string): number {
-  const m = a.length;
-  const n = b.length;
-
-  const dp: number[][] = Array.from({ length: m + 1 }, () =>
-    new Array<number>(n + 1).fill(0),
+function isSignificantPartialToken(token: string): boolean {
+  return (
+    token.length >= MIN_PARTIAL_TOKEN_LENGTH &&
+    !STOPWORDS.has(token) &&
+    !UNIT_WORDS.has(token) &&
+    !PARTIAL_GENERIC_WORDS.has(token)
   );
-
-  for (let i = 0; i <= m; i += 1) {
-    dp[i]![0] = i;
-  }
-  for (let j = 0; j <= n; j += 1) {
-    dp[0]![j] = j;
-  }
-
-  for (let i = 1; i <= m; i += 1) {
-    const row = dp[i]!;
-    const prevRow = dp[i - 1]!;
-    for (let j = 1; j <= n; j += 1) {
-      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
-      let best = Math.min(
-        prevRow[j]! + 1, // deletion
-        row[j - 1]! + 1, // insertion
-        prevRow[j - 1]! + cost, // substitution
-      );
-
-      if (
-        i > 1 &&
-        j > 1 &&
-        a[i - 1] === b[j - 2] &&
-        a[i - 2] === b[j - 1]
-      ) {
-        best = Math.min(best, dp[i - 2]![j - 2]! + 1); // transposition
-      }
-
-      row[j] = best;
-    }
-  }
-
-  return dp[m]![n]!;
-}
-
-function similarity(a: string, b: string): number {
-  const maxLen = Math.max(a.length, b.length);
-  if (maxLen === 0) return 1;
-  return 1 - damerauLevenshteinDistance(a, b) / maxLen;
 }
 
 function matchesSignificantPartial(
@@ -323,11 +326,7 @@ function matchesSignificantPartial(
   }
 
   const token = submittedTokens[0]!;
-  if (
-    token.length < MIN_PARTIAL_TOKEN_LENGTH ||
-    STOPWORDS.has(token) ||
-    UNIT_WORDS.has(token)
-  ) {
+  if (!isSignificantPartialToken(token)) {
     return false;
   }
 
@@ -337,16 +336,12 @@ function matchesSignificantPartial(
       continue;
     }
 
+    const firstToken = tokens[0]!;
     const lastToken = tokens[tokens.length - 1]!;
-    if (
-      lastToken.length < MIN_PARTIAL_TOKEN_LENGTH ||
-      STOPWORDS.has(lastToken) ||
-      UNIT_WORDS.has(lastToken)
-    ) {
-      continue;
+    if (isSignificantPartialToken(firstToken) && token === firstToken) {
+      return true;
     }
-
-    if (token === lastToken) {
+    if (isSignificantPartialToken(lastToken) && token === lastToken) {
       return true;
     }
   }
@@ -381,7 +376,7 @@ export function gradeAnswer(submitted: string, official: string): GradeResult {
       if (candidate.length < MIN_FUZZY_LENGTH) {
         continue;
       }
-      if (similarity(normSubmitted, candidate) >= FUZZY_THRESHOLD) {
+      if (similarityRatio(normSubmitted, candidate) >= FUZZY_THRESHOLD) {
         return { isCorrect: true, matchMethod: "fuzzy" };
       }
     }
