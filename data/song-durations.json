@@ -1,0 +1,164 @@
+{
+  "1986": {
+    "rank": 1986,
+    "artist": "Elton John",
+    "title": "The Bitch Is Back",
+    "durationSec": 222,
+    "source": "deezer",
+    "matchedArtist": "Elton John",
+    "matchedTitle": "The Bitch Is Back (Remastered 1995)",
+    "rawDurationSec": 222,
+    "fetchedAt": "2026-12-22T13:15:26.593Z"
+  },
+  "1987": {
+    "rank": 1987,
+    "artist": "OneRepublic",
+    "title": "Counting Stars",
+    "durationSec": 257,
+    "source": "deezer",
+    "matchedArtist": "OneRepublic",
+    "matchedTitle": "Counting Stars",
+    "rawDurationSec": 257,
+    "fetchedAt": "2026-12-22T13:15:26.108Z"
+  },
+  "1988": {
+    "rank": 1988,
+    "artist": "Queen",
+    "title": "You Don't Fool Me",
+    "durationSec": 323,
+    "source": "itunes",
+    "matchedArtist": "Queen",
+    "matchedTitle": "You Don't Fool Me",
+    "rawDurationSec": 323,
+    "fetchedAt": "2026-12-22T13:15:25.376Z"
+  },
+  "1989": {
+    "rank": 1989,
+    "artist": "James Taylor",
+    "title": "You've Got A Friend",
+    "durationSec": 268,
+    "source": "deezer",
+    "matchedArtist": "James Taylor",
+    "matchedTitle": "You've Got a Friend",
+    "rawDurationSec": 268,
+    "fetchedAt": "2026-12-22T13:15:24.926Z"
+  },
+  "1990": {
+    "rank": 1990,
+    "artist": "Avicii",
+    "title": "Addicted To You",
+    "durationSec": 148,
+    "source": "deezer",
+    "matchedArtist": "Avicii",
+    "matchedTitle": "Addicted To You",
+    "rawDurationSec": 148,
+    "fetchedAt": "2026-12-22T13:15:24.535Z"
+  },
+  "1991": {
+    "rank": 1991,
+    "artist": "Bruce Springsteen",
+    "title": "Racing In The Street",
+    "durationSec": 414,
+    "source": "deezer",
+    "matchedArtist": "Bruce Springsteen",
+    "matchedTitle": "Racing in the Street",
+    "rawDurationSec": 414,
+    "fetchedAt": "2026-12-22T13:15:24.147Z"
+  },
+  "1992": {
+    "rank": 1992,
+    "artist": "YUNGBLUD",
+    "title": "Zombie",
+    "durationSec": 246,
+    "source": "deezer",
+    "matchedArtist": "YUNGBLUD",
+    "matchedTitle": "Zombie",
+    "rawDurationSec": 246,
+    "fetchedAt": "2026-12-22T13:15:23.761Z"
+  },
+  "1993": {
+    "rank": 1993,
+    "artist": "Foster The People",
+    "title": "Pumped Up Kicks",
+    "durationSec": 239,
+    "source": "deezer",
+    "matchedArtist": "Foster the People",
+    "matchedTitle": "Pumped Up Kicks",
+    "rawDurationSec": 239,
+    "fetchedAt": "2026-12-22T13:15:23.419Z"
+  },
+  "1994": {
+    "rank": 1994,
+    "artist": "Donna Summer",
+    "title": "Last Dance",
+    "durationSec": 199,
+    "source": "deezer",
+    "matchedArtist": "Donna Summer",
+    "matchedTitle": "Last Dance (Single Version)",
+    "rawDurationSec": 199,
+    "fetchedAt": "2026-12-22T13:15:22.924Z"
+  },
+  "1995": {
+    "rank": 1995,
+    "artist": "David Bowie",
+    "title": "Blackstar",
+    "durationSec": 230,
+    "source": "default",
+    "fetchedAt": "2026-12-22T13:15:22.146Z"
+  },
+  "1996": {
+    "rank": 1996,
+    "artist": "Diesel",
+    "title": "Sausolito Summernight",
+    "durationSec": 307,
+    "source": "itunes",
+    "matchedArtist": "Diesel",
+    "matchedTitle": "Sausolito Summernight",
+    "rawDurationSec": 307,
+    "fetchedAt": "2026-12-22T13:15:21.360Z"
+  },
+  "1997": {
+    "rank": 1997,
+    "artist": "Spandau Ballet",
+    "title": "TRUE",
+    "durationSec": 330,
+    "source": "deezer",
+    "matchedArtist": "Spandau Ballet",
+    "matchedTitle": "True (Single Edit)",
+    "rawDurationSec": 330,
+    "fetchedAt": "2026-12-22T13:15:20.909Z"
+  },
+  "1998": {
+    "rank": 1998,
+    "artist": "Danny Vera",
+    "title": "The Devil's Son",
+    "durationSec": 214,
+    "source": "deezer",
+    "matchedArtist": "Danny Vera",
+    "matchedTitle": "The Devil's Son",
+    "rawDurationSec": 214,
+    "fetchedAt": "2026-12-22T13:15:20.522Z"
+  },
+  "1999": {
+    "rank": 1999,
+    "artist": "Gilbert Bécaud",
+    "title": "Nathalie",
+    "durationSec": 247,
+    "source": "deezer",
+    "matchedArtist": "Gilbert Bécaud",
+    "matchedTitle": "Nathalie",
+    "rawDurationSec": 247,
+    "fetchedAt": "2026-12-22T13:15:20.115Z"
+  },
+  "2000": {
+    "rank": 2000,
+    "artist": "The Doors",
+    "title": "Touch Me",
+    "durationSec": 190,
+    "source": "deezer",
+    "matchedArtist": "The Doors",
+    "matchedTitle": "Touch Me",
+    "rawDurationSec": 190,
+    "fetchedAt": "2026-12-22T13:15:19.544Z"
+  }
+}
