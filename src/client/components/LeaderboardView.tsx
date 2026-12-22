@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { LeaderboardEntry } from "../../shared/types.ts";
 import { fetchLeaderboard } from "../api.ts";
+import {
+  CornerFlourishes,
+  LaurelCrown,
+  LaurelMedal,
+  OrnamentalDivider,
+} from "./ArtNouveauFrames.tsx";
 
 const LEADERBOARD_POLL_MS = 15_000;
 
@@ -9,52 +15,6 @@ export interface LeaderboardViewProps {
   currentPlayerId: string | null;
   currentPlayerName?: string | null;
   isDemo?: boolean;
-}
-
-function CrownIcon() {
-  return (
-    <svg
-      className="podium-icon"
-      viewBox="0 0 24 24"
-      width="22"
-      height="22"
-      fill="currentColor"
-      aria-hidden="true"
-    >
-      <path d="M3 18l-1-9 5.5 4L12 5l4.5 8L22 9l-1 9H3zm0 2h18v2H3v-2z" />
-    </svg>
-  );
-}
-
-function MedalIcon({ rank }: { rank: 2 | 3 }) {
-  return (
-    <svg
-      className="podium-icon"
-      viewBox="0 0 24 24"
-      width="20"
-      height="20"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M8 3h8l-2 5h-4L8 3z" />
-      <circle cx="12" cy="14" r="6" />
-      <text
-        x="12"
-        y="17.2"
-        textAnchor="middle"
-        fontSize="8.5"
-        fontWeight="700"
-        fill="currentColor"
-        stroke="none"
-      >
-        {rank}
-      </text>
-    </svg>
-  );
 }
 
 function formatPointsLabel(points: number): string {
@@ -151,6 +111,7 @@ export function LeaderboardView({
       className="card leaderboard-card"
       aria-label="Leaderboard standings"
     >
+      <CornerFlourishes variant="gold" />
       <div className="leaderboard-header">
         <div>
           <p className="leaderboard-kicker">
@@ -189,6 +150,8 @@ export function LeaderboardView({
         Ranked by points, then correct answers, then earliest last correct.
         {updatedLabel ? ` · Updated ${updatedLabel}` : ""}
       </p>
+
+      <OrnamentalDivider variant="gold" className="leaderboard-divider" />
 
       {error && (
         <div className="status-banner status-error leaderboard-error" role="alert">
@@ -236,9 +199,9 @@ export function LeaderboardView({
                 >
                   <div className="podium-badge">
                     {entry.rank === 1 ? (
-                      <CrownIcon />
+                      <LaurelCrown />
                     ) : (
-                      <MedalIcon rank={entry.rank === 2 ? 2 : 3} />
+                      <LaurelMedal rank={entry.rank === 2 ? 2 : 3} />
                     )}
                     <span className="podium-rank-label">#{entry.rank}</span>
                   </div>

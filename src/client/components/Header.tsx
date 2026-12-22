@@ -5,6 +5,7 @@ import {
   MAX_DISPLAY_NAME_LENGTH,
   validateDisplayName,
 } from "../utils/session.ts";
+import { CornerFlourishes, StainedGlassCrest } from "./ArtNouveauFrames.tsx";
 
 export interface HeaderProps {
   player: PlayerResponse | null;
@@ -85,6 +86,8 @@ export function Header({
 
   return (
     <header className="app-header">
+      <CornerFlourishes variant="gold" />
+      <StainedGlassCrest />
       <p className="app-kicker">NPO Radio 2 · 2026</p>
       <h1 className="app-title">Top 2000 Quiz</h1>
 

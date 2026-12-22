@@ -5,6 +5,11 @@ import {
   MAX_DISPLAY_NAME_LENGTH,
   validateDisplayName,
 } from "../utils/session.ts";
+import {
+  CornerFlourishes,
+  OrnamentalDivider,
+  StainedGlassCrest,
+} from "./ArtNouveauFrames.tsx";
 
 export interface OnboardingModalProps {
   onCreated: (player: PlayerResponse) => void;
@@ -54,10 +59,13 @@ export function OnboardingModal({ onCreated }: OnboardingModalProps) {
       aria-describedby="onboarding-subtitle"
     >
       <div className="modal-card">
+        <CornerFlourishes variant="gold" />
+        <StainedGlassCrest compact />
         <p className="app-kicker modal-kicker">NPO Radio 2 · 2026</p>
         <h2 id="onboarding-title" className="modal-title">
           Join the Top 2000 Quiz
         </h2>
+        <OrnamentalDivider variant="gold" className="modal-divider" />
         <p id="onboarding-subtitle" className="modal-copy">
           Pick a display name for the leaderboard before you start playing. You
           can change it anytime from the header.
