@@ -1,0 +1,374 @@
+import type { Difficulty, Points, RawCsvSong, ScheduledSong } from "./types.ts";
+
+export const DEFAULT_SONG_DURATION_SEC = 230;
+export const DEFAULT_TALK_GAP_SEC = 15;
+export const HOUR_SECONDS = 3600;
+/** Dec 25–31, 2026 are in Central European Time (UTC+01:00, winter time). */
+const CET_OFFSET_SECONDS = 3600;
+
+const EXPECTED_HEADERS = [
+  "Rank",
+  "Artist",
+  "Title",
+  "Year",
+  "Date (CET)",
+  "Time Slot (CET)",
+  "Date (EET)",
+  "Time Slot (EET)",
+  "Difficulty",
+  "Trivia Question",
+  "Answer",
+] as const;
+
+export function difficultyToPoints(difficulty: Difficulty): Points {
+  switch (difficulty) {
+    case "Easy":
+      return 1;
+    case "Medium":
+      return 2;
+    case "Hard":
+      return 3;
+  }
+}
+
+export function isDifficulty(value: string): value is Difficulty {
+  return value === "Easy" || value === "Medium" || value === "Hard";
+}
+
+/**
+ * RFC 4180 CSV parser supporting CRLF/LF, quoted fields, escaped quotes (""),
+ * and full UTF-8 content without requiring a trailing newline.
+ */
+export function parseCsv(csvText: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = "";
+  let inQuotes = false;
+
+  const text = csvText.startsWith("\uFEFF") ? csvText.slice(1) : csvText;
+
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+
+    if (inQuotes) {
+      if (char === '"') {
+        if (text[i + 1] === '"') {
+          field += '"';
+          i++;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        field += char;
+      }
+      continue;
+    }
+
+    if (char === '"' && field.length === 0) {
+      inQuotes = true;
+    } else if (char === ",") {
+      row.push(field);
+      field = "";
+    } else if (char === "\r") {
+      if (text[i + 1] === "\n") {
+        i++;
+      }
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = "";
+    } else if (char === "\n") {
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = "";
+    } else {
+      field += char;
+    }
+  }
+
+  if (inQuotes) {
+    throw new Error("Malformed CSV: unterminated quoted field");
+  }
+
+  if (field.length > 0 || row.length > 0) {
+    row.push(field);
+    rows.push(row);
+  }
+
+  return rows;
+}
+
+export function parseScheduleCsv(csvText: string): RawCsvSong[] {
+  const rows = parseCsv(csvText).filter(
+    (row) => !(row.length === 1 && row[0] === ""),
+  );
+
+  if (rows.length < 2) {
+    throw new Error("Schedule CSV must contain a header row and data rows");
+  }
+
+  const header = rows[0]!;
+  for (let i = 0; i < EXPECTED_HEADERS.length; i++) {
+    if (header[i] !== EXPECTED_HEADERS[i]) {
+      throw new Error(
+        `Unexpected CSV header at column ${i}: expected "${EXPECTED_HEADERS[i]}", got "${header[i] ?? ""}"`,
+      );
+    }
+  }
+
+  const songs: RawCsvSong[] = [];
+  for (let rowIndex = 1; rowIndex < rows.length; rowIndex++) {
+    const row = rows[rowIndex]!;
+    if (row.length !== EXPECTED_HEADERS.length) {
+      throw new Error(
+        `Row ${rowIndex + 1} has ${row.length} columns; expected ${EXPECTED_HEADERS.length}`,
+      );
+    }
+
+    const [
+      rankStr,
+      artist,
+      title,
+      yearStr,
+      dateCet,
+      timeSlotCet,
+      dateEet,
+      timeSlotEet,
+      difficultyStr,
+      question,
+      answer,
+    ] = row as [
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+    ];
+
+    const rank = Number.parseInt(rankStr, 10);
+    if (!Number.isInteger(rank) || rank < 1 || String(rank) !== rankStr) {
+      throw new Error(`Invalid rank on row ${rowIndex + 1}: "${rankStr}"`);
+    }
+
+    const year = Number.parseInt(yearStr, 10);
+    if (!Number.isInteger(year) || year < 1900 || year > 2100) {
+      throw new Error(`Invalid year on row ${rowIndex + 1}: "${yearStr}"`);
+    }
+
+    if (!isDifficulty(difficultyStr)) {
+      throw new Error(
+        `Invalid difficulty on row ${rowIndex + 1}: "${difficultyStr}"`,
+      );
+    }
+
+    songs.push({
+      rank,
+      artist,
+      title,
+      year,
+      dateCet,
+      timeSlotCet,
+      dateEet,
+      timeSlotEet,
+      difficulty: difficultyStr,
+      question,
+      answer,
+    });
+  }
+
+  return songs;
+}
+
+/**
+ * Converts a CET date (`YYYY-MM-DD`) and hourly slot (`HH:00-HH:00`, including
+ * `23:00-00:00` midnight rollover) into Unix epoch seconds `[slotStartUtc, slotEndUtc]`.
+ */
+export function parseCetSlotToUtc(
+  dateCet: string,
+  timeSlotCet: string,
+): { slotStartUtc: number; slotEndUtc: number } {
+  const dateMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateCet);
+  if (!dateMatch) {
+    throw new Error(`Invalid CET date: "${dateCet}"`);
+  }
+
+  const slotMatch = /^(\d{2}):(\d{2})-(\d{2}):(\d{2})$/.exec(timeSlotCet);
+  if (!slotMatch) {
+    throw new Error(`Invalid CET time slot: "${timeSlotCet}"`);
+  }
+
+  const year = Number.parseInt(dateMatch[1]!, 10);
+  const month = Number.parseInt(dateMatch[2]!, 10);
+  const day = Number.parseInt(dateMatch[3]!, 10);
+  const startHour = Number.parseInt(slotMatch[1]!, 10);
+  const startMinute = Number.parseInt(slotMatch[2]!, 10);
+  const endHour = Number.parseInt(slotMatch[3]!, 10);
+  const endMinute = Number.parseInt(slotMatch[4]!, 10);
+
+  const startLocalMs = Date.UTC(year, month - 1, day, startHour, startMinute, 0);
+  let endLocalMs = Date.UTC(year, month - 1, day, endHour, endMinute, 0);
+
+  // Midnight rollover (e.g., 23:00-00:00 -> next calendar day 00:00)
+  if (endLocalMs <= startLocalMs) {
+    endLocalMs += 24 * 3600 * 1000;
+  }
+
+  const slotStartUtc = Math.floor(startLocalMs / 1000) - CET_OFFSET_SECONDS;
+  const slotEndUtc = Math.floor(endLocalMs / 1000) - CET_OFFSET_SECONDS;
+
+  return { slotStartUtc, slotEndUtc };
+}
+
+export interface BuildScheduleOptions {
+  defaultDurationSec?: number;
+  talkGapSec?: number;
+  durationLookup?: (song: RawCsvSong) => number | undefined;
+}
+
+/**
+ * Assigns sequential UTC song windows within each CET hourly slot (ordered
+ * descending by rank). If total durations plus talk gaps exceed the slot span,
+ * durations and gaps are scaled proportionally so every song fits inside the hour.
+ * Trailing remainder after the final song acts as end-of-hour intermission.
+ */
+export function buildSchedule(
+  rows: RawCsvSong[],
+  options: BuildScheduleOptions = {},
+): ScheduledSong[] {
+  const defaultDurationSec =
+    options.defaultDurationSec ?? DEFAULT_SONG_DURATION_SEC;
+  const talkGapSec = options.talkGapSec ?? DEFAULT_TALK_GAP_SEC;
+
+  const groups = new Map<
+    string,
+    { slotStartUtc: number; slotEndUtc: number; songs: RawCsvSong[] }
+  >();
+
+  for (const song of rows) {
+    const { slotStartUtc, slotEndUtc } = parseCetSlotToUtc(
+      song.dateCet,
+      song.timeSlotCet,
+    );
+    const key = `${slotStartUtc}:${slotEndUtc}`;
+    let group = groups.get(key);
+    if (!group) {
+      group = { slotStartUtc, slotEndUtc, songs: [] };
+      groups.set(key, group);
+    }
+    group.songs.push(song);
+  }
+
+  const sortedGroups = Array.from(groups.values()).sort(
+    (a, b) => a.slotStartUtc - b.slotStartUtc,
+  );
+
+  const scheduled: ScheduledSong[] = [];
+
+  for (const group of sortedGroups) {
+    // Countdown order within the hour: rank DESC (e.g. 2000 -> 1999 -> ... -> 1)
+    const songsInHour = [...group.songs].sort((a, b) => b.rank - a.rank);
+    const slotSpan = group.slotEndUtc - group.slotStartUtc;
+
+    const rawDurations = songsInHour.map((song) => {
+      const candidate = options.durationLookup?.(song) ?? defaultDurationSec;
+      return Math.max(1, Math.round(candidate));
+    });
+
+    const gapCount = Math.max(0, songsInHour.length - 1);
+    const rawDurationSum = rawDurations.reduce((sum, d) => sum + d, 0);
+    const rawTotal = rawDurationSum + gapCount * talkGapSec;
+
+    let durations = rawDurations;
+    let effectiveGap = talkGapSec;
+
+    if (rawTotal > slotSpan && rawTotal > 0) {
+      const scale = slotSpan / rawTotal;
+      durations = rawDurations.map((d) => Math.max(1, Math.floor(d * scale)));
+      effectiveGap = Math.floor(talkGapSec * scale);
+
+      // Guard against edge-case rounding overflow from Math.max(1, ...)
+      let total =
+        durations.reduce((sum, d) => sum + d, 0) + gapCount * effectiveGap;
+      while (total > slotSpan && effectiveGap > 0) {
+        effectiveGap--;
+        total -= gapCount;
+      }
+      if (total > slotSpan) {
+        const overflow = total - slotSpan;
+        const lastIdx = durations.length - 1;
+        if (lastIdx >= 0) {
+          durations[lastIdx] = Math.max(1, durations[lastIdx]! - overflow);
+        }
+      }
+    }
+
+    let cursor = group.slotStartUtc;
+    for (let i = 0; i < songsInHour.length; i++) {
+      const song = songsInHour[i]!;
+      const durationSec = durations[i]!;
+      const estimatedStartUtc = cursor;
+      const estimatedEndUtc = Math.min(
+        group.slotEndUtc,
+        estimatedStartUtc + durationSec,
+      );
+
+      scheduled.push({
+        ...song,
+        points: difficultyToPoints(song.difficulty),
+        slotStartUtc: group.slotStartUtc,
+        slotEndUtc: group.slotEndUtc,
+        durationSec: estimatedEndUtc - estimatedStartUtc,
+        estimatedStartUtc,
+        estimatedEndUtc,
+      });
+
+      cursor = estimatedEndUtc + (i < gapCount ? effectiveGap : 0);
+    }
+  }
+
+  return scheduled;
+}
+
+export function escapeSqlString(value: string): string {
+  return `'${value.replaceAll("'", "''")}'`;
+}
+
+export function generateSeedSql(songs: ScheduledSong[]): string {
+  const header = [
+    "-- Generated by scripts/generate-seed.ts from TOP 2000 2026 schedule CSV",
+    `-- Total songs: ${songs.length}`,
+  ];
+
+  const statements = songs.map((song) => {
+    const values = [
+      String(song.rank),
+      escapeSqlString(song.artist),
+      escapeSqlString(song.title),
+      String(song.year),
+      escapeSqlString(song.dateCet),
+      escapeSqlString(song.timeSlotCet),
+      escapeSqlString(song.dateEet),
+      escapeSqlString(song.timeSlotEet),
+      String(song.slotStartUtc),
+      String(song.slotEndUtc),
+      String(song.durationSec),
+      String(song.estimatedStartUtc),
+      String(song.estimatedEndUtc),
+      escapeSqlString(song.difficulty),
+      String(song.points),
+      escapeSqlString(song.question),
+      escapeSqlString(song.answer),
+    ].join(", ");
+
+    return `INSERT OR REPLACE INTO songs (rank, artist, title, year, date_cet, time_slot_cet, date_eet, time_slot_eet, slot_start_utc, slot_end_utc, duration_sec, estimated_start_utc, estimated_end_utc, difficulty, points, question, answer) VALUES (${values});`;
+  });
+
+  return `${header.join("\n")}\n\n${statements.join("\n")}\n`;
+}
