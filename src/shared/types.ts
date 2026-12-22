@@ -79,6 +79,7 @@ export interface LiveMeta {
   rawArtist: string | null;
   rawTitle: string | null;
   status: string;
+  imageUrl?: string | null;
 }
 
 export interface CurrentSongResponse {
