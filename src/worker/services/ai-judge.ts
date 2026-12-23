@@ -1,6 +1,6 @@
 import { errorMessage, logWarn } from "../utils/log.ts";
 
-export const AI_JUDGE_MODEL = "@cf/meta/llama-3.1-8b-instruct";
+export const AI_JUDGE_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 export const AI_JUDGE_TIMEOUT_MS = 4000;
 export const MIN_AI_JUDGE_NON_WHITESPACE_CHARS = 2;
 

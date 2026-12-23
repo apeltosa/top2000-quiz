@@ -19,19 +19,13 @@ import {
   judgeAnswerWithAi,
 } from "../services/ai-judge.ts";
 import { isLiveCacheMatchedForSong } from "../services/live-feed.ts";
-import {
-  getCachedSongTranslation,
-  getOrTranslateSongTrivia,
-  type SongTranslation,
-} from "../services/translator.ts";
+import { getSongTranslation } from "../services/translations.ts";
 import type { AppBindings, AppDeps } from "../types.ts";
 
 export { ANSWER_GRACE_PERIOD_SEC };
 
 interface SongGradingRow {
   rank: number;
-  artist: string;
-  title: string;
   estimated_start_utc: number;
   estimated_end_utc: number;
   difficulty: Difficulty;
@@ -217,7 +211,7 @@ export function createAnswersRoute(deps: AppDeps = {}) {
 
     const song = await db
       .prepare(
-        `SELECT rank, artist, title, estimated_start_utc, estimated_end_utc, difficulty, points, question, answer
+        `SELECT rank, estimated_start_utc, estimated_end_utc, difficulty, points, question, answer
          FROM songs
          WHERE rank = ?1`,
       )
@@ -276,28 +270,7 @@ export function createAnswersRoute(deps: AppDeps = {}) {
       }
     }
 
-    let nlTranslation: SongTranslation | null = null;
-    if (lang === "nl") {
-      const resolved = await getOrTranslateSongTrivia({
-        db,
-        ai: c.env.AI,
-        songRank: song.rank,
-        lang: "nl",
-        artist: song.artist,
-        title: song.title,
-        question: song.question,
-        answer: song.answer,
-        nowSec: submittedAt,
-      });
-      if (resolved.translated) {
-        nlTranslation = {
-          question: resolved.question,
-          answer: resolved.answer,
-        };
-      }
-    } else {
-      nlTranslation = await getCachedSongTranslation(db, song.rank, "nl");
-    }
+    const nlTranslation = await getSongTranslation(db, song.rank, "nl");
 
     const stage1En = gradeAnswer(answer, song.answer);
     let isCorrect = stage1En.isCorrect;

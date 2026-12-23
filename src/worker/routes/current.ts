@@ -13,9 +13,8 @@ import type {
   UpcomingSong,
 } from "../../shared/types.ts";
 import type { AppBindings, AppDeps } from "../types.ts";
-import type { AiJudgeBinding } from "../services/ai-judge.ts";
 import { LIVE_CACHE_TTL_SEC, resolveLiveSong } from "../services/live-feed.ts";
-import { getOrTranslateSongTrivia } from "../services/translator.ts";
+import { getSongTranslation } from "../services/translations.ts";
 import { parseDemoParam, parseLangParam } from "../utils/params.ts";
 
 interface SongRow {
@@ -35,7 +34,6 @@ interface SongRow {
   difficulty: Difficulty;
   points: Points;
   question: string;
-  answer: string;
 }
 
 interface UpcomingSongRow {
@@ -63,12 +61,12 @@ interface BroadcastBoundsRow {
   end_utc: number | null;
 }
 
-const SONG_INTERNAL_COLUMNS = `
+const PUBLIC_SONG_COLUMNS = `
   rank, artist, title, year,
   date_cet, time_slot_cet, date_eet, time_slot_eet,
   slot_start_utc, slot_end_utc, duration_sec,
   estimated_start_utc, estimated_end_utc,
-  difficulty, points, question, answer
+  difficulty, points, question
 `;
 
 const UPCOMING_SONG_COLUMNS = `
@@ -182,7 +180,6 @@ function parseAtParam(
 
 async function buildPlayingResponse(params: {
   db: D1Database;
-  ai: AiJudgeBinding | undefined;
   lang: Language;
   row: SongRow;
   upcomingRow: UpcomingSongRow | null;
@@ -202,28 +199,22 @@ async function buildPlayingResponse(params: {
     params.isDemoInt,
   );
   const song = toPublicSong(params.row);
-  let resolvedAnswer = officialAnswer ?? params.row.answer;
+  let resolvedAnswer = officialAnswer;
 
   if (params.lang === "nl") {
-    const localized = await getOrTranslateSongTrivia({
-      db: params.db,
-      ai: params.ai,
-      songRank: params.row.rank,
-      lang: params.lang,
-      artist: params.row.artist,
-      title: params.row.title,
-      question: params.row.question,
-      answer: params.row.answer,
-      nowSec: params.serverTimeUtc,
-    });
-    song.question = localized.question;
-    if (localized.translated) {
-      resolvedAnswer = localized.answer;
+    const translation = await getSongTranslation(
+      params.db,
+      params.row.rank,
+      params.lang,
+    );
+    if (translation) {
+      song.question = translation.question;
+      resolvedAnswer = translation.answer;
     }
   }
 
   // Never expose officialAnswer (English or Dutch) unless the player already attempted this song.
-  if (attempt !== null && resolvedAnswer) {
+  if (attempt !== null && resolvedAnswer !== null) {
     song.officialAnswer = resolvedAnswer;
   }
 
@@ -306,7 +297,7 @@ export function createCurrentRoute(deps: AppDeps = {}) {
 
       const previewRow = await db
         .prepare(
-          `SELECT ${SONG_INTERNAL_COLUMNS} FROM songs WHERE rank = ?1 LIMIT 1`,
+          `SELECT ${PUBLIC_SONG_COLUMNS} FROM songs WHERE rank = ?1 LIMIT 1`,
         )
         .bind(parsedRank.rank)
         .first<SongRow>();
@@ -328,7 +319,6 @@ export function createCurrentRoute(deps: AppDeps = {}) {
       return c.json(
         await buildPlayingResponse({
           db,
-          ai: c.env.AI,
           lang,
           row: previewRow,
           upcomingRow,
@@ -405,7 +395,7 @@ export function createCurrentRoute(deps: AppDeps = {}) {
       if (liveResult.matched) {
         const liveRow = await db
           .prepare(
-            `SELECT ${SONG_INTERNAL_COLUMNS} FROM songs WHERE rank = ?1 LIMIT 1`,
+            `SELECT ${PUBLIC_SONG_COLUMNS} FROM songs WHERE rank = ?1 LIMIT 1`,
           )
           .bind(liveResult.rank)
           .first<SongRow>();
@@ -429,7 +419,6 @@ export function createCurrentRoute(deps: AppDeps = {}) {
           return c.json(
             await buildPlayingResponse({
               db,
-              ai: c.env.AI,
               lang,
               row: liveRow,
               upcomingRow,
@@ -449,7 +438,7 @@ export function createCurrentRoute(deps: AppDeps = {}) {
 
     const activeRow = await db
       .prepare(
-        `SELECT ${SONG_INTERNAL_COLUMNS} FROM songs
+        `SELECT ${PUBLIC_SONG_COLUMNS} FROM songs
          WHERE estimated_start_utc <= ?1 AND ?1 < estimated_end_utc
          ORDER BY estimated_start_utc DESC, rank DESC
          LIMIT 1`,
@@ -471,7 +460,6 @@ export function createCurrentRoute(deps: AppDeps = {}) {
       return c.json(
         await buildPlayingResponse({
           db,
-          ai: c.env.AI,
           lang,
           row: activeRow,
           upcomingRow,

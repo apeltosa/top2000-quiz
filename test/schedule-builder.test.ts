@@ -7,6 +7,7 @@ import {
   createDurationLookup,
   escapeSqlString,
   generateSeedSql,
+  generateTranslationsSeedSql,
   parseCetSlotToUtc,
   parseCsv,
   parseScheduleCsv,
@@ -87,6 +88,54 @@ describe("parseScheduleCsv", () => {
     ].join("\r\n");
 
     expect(() => parseScheduleCsv(csv)).toThrow(/difficulty/i);
+  });
+
+  it("parses 13-column CSVs including Dutch trivia question and answer columns", () => {
+    const csv = [
+      "Rank,Artist,Title,Year,Date (CET),Time Slot (CET),Date (EET),Time Slot (EET),Difficulty,Trivia Question,Answer,Trivia Question (NL),Answer (NL)",
+      '2000,The Doors,Touch Me,1969,2026-12-25,00:00-01:00,2026-12-25,01:00-02:00,Medium,"Which instrument?",Saxophone,"Welk instrument?",Saxofoon',
+    ].join("\r\n");
+
+    const songs = parseScheduleCsv(csv);
+    expect(songs).toHaveLength(1);
+    expect(songs[0]?.questionNl).toBe("Welk instrument?");
+    expect(songs[0]?.answerNl).toBe("Saxofoon");
+  });
+
+  it("throws when 13-column CSV rows are missing Dutch question or answer", () => {
+    const missingQ = [
+      "Rank,Artist,Title,Year,Date (CET),Time Slot (CET),Date (EET),Time Slot (EET),Difficulty,Trivia Question,Answer,Trivia Question (NL),Answer (NL)",
+      "2000,The Doors,Touch Me,1969,2026-12-25,00:00-01:00,2026-12-25,01:00-02:00,Medium,Q?,A,   ,Saxofoon",
+    ].join("\r\n");
+    expect(() => parseScheduleCsv(missingQ)).toThrow(/Dutch question/i);
+
+    const missingA = [
+      "Rank,Artist,Title,Year,Date (CET),Time Slot (CET),Date (EET),Time Slot (EET),Difficulty,Trivia Question,Answer,Trivia Question (NL),Answer (NL)",
+      "2000,The Doors,Touch Me,1969,2026-12-25,00:00-01:00,2026-12-25,01:00-02:00,Medium,Q?,A,Welk instrument?,",
+    ].join("\r\n");
+    expect(() => parseScheduleCsv(missingA)).toThrow(/Dutch answer/i);
+  });
+
+  it("generates song_translations SQL statements from Dutch columns", () => {
+    const scheduled = buildSchedule([
+      makeSong({
+        rank: 2000,
+        questionNl: "Welk instrument speelt de solo in The Doors' \"Touch Me\"?",
+        answerNl: "Saxofoon",
+      }),
+    ]);
+
+    const fullSql = generateSeedSql(scheduled);
+    expect(fullSql).toContain("INSERT OR REPLACE INTO songs");
+    expect(fullSql).toContain(
+      "INSERT OR REPLACE INTO song_translations (song_rank, lang, question, answer, translated_at) VALUES (2000, 'nl', 'Welk instrument speelt de solo in The Doors'' \"Touch Me\"?', 'Saxofoon', 0);",
+    );
+
+    const nlOnlySql = generateTranslationsSeedSql(scheduled);
+    expect(nlOnlySql).not.toContain("INSERT OR REPLACE INTO songs");
+    expect(nlOnlySql).toContain(
+      "INSERT OR REPLACE INTO song_translations (song_rank, lang, question, answer, translated_at) VALUES (2000, 'nl', 'Welk instrument speelt de solo in The Doors'' \"Touch Me\"?', 'Saxofoon', 0);",
+    );
   });
 });
 

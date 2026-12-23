@@ -12,7 +12,7 @@ export const MAX_DURATION_SEC = MAX_SONG_DURATION_SEC;
 export const DEFAULT_DELAY_MS = 250;
 export const DEFAULT_CHECKPOINT_PATH = "data/song-durations.json";
 export const DEFAULT_CSV_PATH =
-  "docs/TOP 2000 list - 2026 - NPO_Radio2_Top2000_2026_Schedule.csv";
+  "docs/TOP 2000 list - 2026 - NPO_Radio2_Top2000_2026_Schedule_with_NL.csv";
 
 export type DurationSource = "deezer" | "itunes" | "default";
 

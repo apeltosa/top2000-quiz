@@ -8,6 +8,7 @@ import {
   buildSchedule,
   createDurationLookup,
   generateSeedSql,
+  generateTranslationsSeedSql,
   parseScheduleCsv,
 } from "../src/shared/schedule-builder.ts";
 
@@ -17,9 +18,14 @@ const repoRoot = path.resolve(__dirname, "..");
 const defaultCsvPath = path.join(
   repoRoot,
   "docs",
-  "TOP 2000 list - 2026 - NPO_Radio2_Top2000_2026_Schedule.csv",
+  "TOP 2000 list - 2026 - NPO_Radio2_Top2000_2026_Schedule_with_NL.csv",
 );
 const defaultOutPath = path.join(repoRoot, "db", "seed.sql");
+const defaultTranslationsOutPath = path.join(
+  repoRoot,
+  "db",
+  "seed-translations.sql",
+);
 const defaultDurationsPath = path.join(repoRoot, "data", "song-durations.json");
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -76,17 +82,25 @@ function main(): void {
     durationLookup,
   });
   const sql = generateSeedSql(scheduledSongs);
+  const translationsSql = generateTranslationsSeedSql(scheduledSongs);
+  const nlCount = scheduledSongs.filter(
+    (s) => Boolean(s.questionNl && s.answerNl),
+  ).length;
 
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
   fs.writeFileSync(outPath, sql, "utf8");
+  fs.writeFileSync(defaultTranslationsOutPath, translationsSql, "utf8");
 
   const first = scheduledSongs[0]!;
   const last = scheduledSongs[scheduledSongs.length - 1]!;
   console.log(
     `Generated ${outPath} with ${scheduledSongs.length} songs ` +
-      `(enriched: ${enrichedCount}, default ${DEFAULT_SONG_DURATION_SEC}s: ${scheduledSongs.length - enrichedCount}, talkGap: ${DEFAULT_TALK_GAP_SEC}s, ` +
+      `(nlTranslations: ${nlCount}, enriched: ${enrichedCount}, default ${DEFAULT_SONG_DURATION_SEC}s: ${scheduledSongs.length - enrichedCount}, talkGap: ${DEFAULT_TALK_GAP_SEC}s, ` +
       `first: #${first.rank} ${new Date(first.estimatedStartUtc * 1000).toISOString()}, ` +
       `last: #${last.rank} ${new Date(last.estimatedEndUtc * 1000).toISOString()})`,
+  );
+  console.log(
+    `Generated ${defaultTranslationsOutPath} with ${nlCount} NL translations`,
   );
 }
 

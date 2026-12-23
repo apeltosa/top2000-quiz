@@ -34,6 +34,8 @@ export interface RawCsvSong {
   difficulty: Difficulty;
   question: string;
   answer: string;
+  questionNl?: string;
+  answerNl?: string;
 }
 
 export interface ScheduledSong extends RawCsvSong {

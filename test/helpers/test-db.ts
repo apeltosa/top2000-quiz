@@ -13,6 +13,12 @@ const INSERT_SONG_SQL = `
   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `;
 
+const INSERT_TRANSLATION_SQL = `
+  INSERT OR REPLACE INTO song_translations (
+    song_rank, lang, question, answer, translated_at
+  ) VALUES (?, 'nl', ?, ?, 0)
+`;
+
 export async function applyTestMigrations(
   db: D1Database = env.DB,
 ): Promise<void> {
@@ -50,6 +56,18 @@ export async function seedSongs(
   );
 
   await batchInChunks(db, statements, 100);
+
+  const translationStatements = songs
+    .filter((song) => song.questionNl && song.answerNl)
+    .map((song) =>
+      db
+        .prepare(INSERT_TRANSLATION_SQL)
+        .bind(song.rank, song.questionNl, song.answerNl),
+    );
+
+  if (translationStatements.length > 0) {
+    await batchInChunks(db, translationStatements, 100);
+  }
 }
 
 export async function seedFullSchedule(
@@ -58,7 +76,11 @@ export async function seedFullSchedule(
   const lines = fullSeedSql
     .split(/\r?\n/)
     .map((line: string) => line.trim())
-    .filter((line: string) => line.startsWith("INSERT OR REPLACE INTO songs"));
+    .filter(
+      (line: string) =>
+        line.startsWith("INSERT OR REPLACE INTO songs") ||
+        line.startsWith("INSERT OR REPLACE INTO song_translations"),
+    );
 
   const statements = lines.map((sql: string) => db.prepare(sql));
   await batchInChunks(db, statements, 200);

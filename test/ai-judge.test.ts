@@ -137,7 +137,7 @@ describe("Stage 2 Workers AI lenient judge fallback", () => {
     const firstCall = runSpy.mock.calls[0];
     expect(firstCall).toBeDefined();
     const [calledModel, calledInputs] = firstCall!;
-    expect(calledModel).toBe("@cf/meta/llama-3.1-8b-instruct");
+    expect(calledModel).toBe("@cf/meta/llama-3.3-70b-instruct-fp8-fast");
     expect(calledInputs.temperature).toBe(0);
     expect(calledInputs.max_tokens).toBe(64);
     expect(calledInputs.messages).toHaveLength(2);

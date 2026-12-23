@@ -12,7 +12,11 @@ import { createApp } from "../src/worker/app.ts";
 import type { AiJudgeBinding } from "../src/worker/services/ai-judge.ts";
 import { gradeAnswer } from "../src/worker/services/grader.ts";
 import type { AppBindings } from "../src/worker/types.ts";
-import { applyTestMigrations, seedSongs } from "./helpers/test-db.ts";
+import {
+  applyTestMigrations,
+  seedFullSchedule,
+  seedSongs,
+} from "./helpers/test-db.ts";
 
 const SAMPLE_SONGS: RawCsvSong[] = [
   {
@@ -28,6 +32,9 @@ const SAMPLE_SONGS: RawCsvSong[] = [
     question:
       'Which orchestral instrument plays the prominent solo in The Doors\' "Touch Me"?',
     answer: "Saxophone (played by Curtis Amy)",
+    questionNl:
+      'Welk orkestinstrument speelt de opvallende solo in "Touch Me" van The Doors?',
+    answerNl: "Saxofoon (gespeeld door Curtis Amy)",
   },
   {
     rank: 1996,
@@ -42,6 +49,9 @@ const SAMPLE_SONGS: RawCsvSong[] = [
     question:
       'Which country is the rock band Diesel, who had a US Top 40 hit with "Sausolito Summernight", originally from?',
     answer: "The Netherlands",
+    questionNl:
+      'Uit welk land komt de rockband Diesel, die een Amerikaanse Top 40-hit scoorde met "Sausolito Summernight"?',
+    answerNl: "Nederland",
   },
   {
     rank: 1995,
@@ -56,6 +66,7 @@ const SAMPLE_SONGS: RawCsvSong[] = [
     question:
       'How many days after the release of the album "Blackstar" did David Bowie pass away in January 2016?',
     answer: "Two days",
+    // Intentionally omitted NL translation to verify graceful English fallback
   },
 ];
 
@@ -101,61 +112,44 @@ async function createTestPlayer(
   return (await res.json()) as PlayerResponse;
 }
 
-describe("Dutch language support (on-demand AI translation & bilingual grading)", () => {
+describe("Dutch language support (pre-seeded D1 translations & bilingual grading)", () => {
   beforeEach(async () => {
     await applyTestMigrations(env.DB);
     await env.DB.prepare("DELETE FROM song_translations").run();
     await seedSongs(SCHEDULED_SONGS, env.DB);
   });
 
-  it("translates trivia via Workers AI once, caches in song_translations, and never leaks officialAnswer before attempt", async () => {
+  it("serves pre-seeded Dutch trivia from D1 without calling Workers AI and never leaks officialAnswer before attempt", async () => {
     const song = songByRank(2000);
     const activeTime = new Date((song.estimatedStartUtc + 15) * 1000);
-    const nlQuestion =
-      'Welk orkestinstrument speelt de opvallende solo in "Touch Me" van The Doors?';
-    const nlAnswer = "Saxofoon (gespeeld door Curtis Amy)";
 
     const runSpy = vi.fn<AiJudgeBinding["run"]>(async () => ({
-      response: JSON.stringify({ question: nlQuestion, answer: nlAnswer }),
+      response: '{"question": "SHOULD NOT BE CALLED", "answer": "NO"}',
     }));
     const bindings = createEnvWithAi({ run: runSpy });
     const app = createApp({ now: () => activeTime });
 
-    // First request in Dutch calls Workers AI and caches in D1
-    const res1 = await app.request(
+    const resNl = await app.request(
       `/api/current?lang=nl&at=${song.estimatedStartUtc + 15}`,
       undefined,
       bindings,
       createExecutionContext(),
     );
-    expect(res1.status).toBe(200);
-    const body1 = (await res1.json()) as CurrentSongResponse;
-    expect(body1.status).toBe("playing");
-    expect(body1.song?.question).toBe(nlQuestion);
-    expect(body1.song?.officialAnswer).toBeUndefined();
-    expect("officialAnswer" in (body1.song ?? {})).toBe(false);
-    const raw1 = JSON.stringify(body1);
-    expect(raw1).not.toContain("Saxophone");
-    expect(raw1).not.toContain("Saxofoon");
-    expect(raw1).not.toContain("Curtis Amy");
-    expect(runSpy).toHaveBeenCalledTimes(1);
-
-    // Second request hits D1 cache with zero extra AI calls
-    const res2 = await app.request(
-      `/api/current?lang=nl&at=${song.estimatedStartUtc + 20}`,
-      undefined,
-      bindings,
-      createExecutionContext(),
-    );
-    expect(res2.status).toBe(200);
-    const body2 = (await res2.json()) as CurrentSongResponse;
-    expect(body2.song?.question).toBe(nlQuestion);
-    expect(body2.song?.officialAnswer).toBeUndefined();
-    expect(runSpy).toHaveBeenCalledTimes(1);
+    expect(resNl.status).toBe(200);
+    const bodyNl = (await resNl.json()) as CurrentSongResponse;
+    expect(bodyNl.status).toBe("playing");
+    expect(bodyNl.song?.question).toBe(song.questionNl);
+    expect(bodyNl.song?.officialAnswer).toBeUndefined();
+    expect("officialAnswer" in (bodyNl.song ?? {})).toBe(false);
+    const rawNl = JSON.stringify(bodyNl);
+    expect(rawNl).not.toContain("Saxophone");
+    expect(rawNl).not.toContain("Saxofoon");
+    expect(rawNl).not.toContain("Curtis Amy");
+    expect(runSpy).toHaveBeenCalledTimes(0);
 
     // English request continues returning English question with no AI calls
     const resEn = await app.request(
-      `/api/current?lang=en&at=${song.estimatedStartUtc + 25}`,
+      `/api/current?lang=en&at=${song.estimatedStartUtc + 20}`,
       undefined,
       bindings,
       createExecutionContext(),
@@ -163,73 +157,36 @@ describe("Dutch language support (on-demand AI translation & bilingual grading)"
     expect(resEn.status).toBe(200);
     const bodyEn = (await resEn.json()) as CurrentSongResponse;
     expect(bodyEn.song?.question).toBe(song.question);
-    expect(runSpy).toHaveBeenCalledTimes(1);
+    expect(bodyEn.song?.officialAnswer).toBeUndefined();
+    expect(runSpy).toHaveBeenCalledTimes(0);
   });
 
-  it("falls back cleanly to English on AI error, timeout, malformed JSON, or missing AI binding", { timeout: 10000 }, async () => {
-    const song = songByRank(1996);
+  it("falls back cleanly to English when a song has no row in song_translations without calling Workers AI", async () => {
+    const song = songByRank(1995);
     const activeTime = new Date((song.estimatedStartUtc + 15) * 1000);
+    const runSpy = vi.fn<AiJudgeBinding["run"]>(async () => ({
+      response: '{"question": "SHOULD NOT BE CALLED", "answer": "NO"}',
+    }));
+    const bindings = createEnvWithAi({ run: runSpy });
     const app = createApp({ now: () => activeTime });
 
-    const cases: Array<{ label: string; ai: AiJudgeBinding | undefined }> = [
-      {
-        label: "async error",
-        ai: {
-          run: vi.fn<AiJudgeBinding["run"]>(async () => {
-            throw new Error("Workers AI unavailable");
-          }),
-        },
-      },
-      {
-        label: "malformed JSON",
-        ai: {
-          run: vi.fn<AiJudgeBinding["run"]>(async () => ({
-            response: "Not JSON at all",
-          })),
-        },
-      },
-      {
-        label: "missing answer field",
-        ai: {
-          run: vi.fn<AiJudgeBinding["run"]>(async () => ({
-            response: '{"question": "Alleen een vraag"}',
-          })),
-        },
-      },
-      {
-        label: "missing AI binding",
-        ai: undefined,
-      },
-      {
-        label: "hung promise timeout",
-        ai: {
-          run: vi.fn<AiJudgeBinding["run"]>(() => new Promise(() => {})),
-        },
-      },
-    ];
-
-    for (const tc of cases) {
-      const bindings = createEnvWithAi(tc.ai);
-      const res = await app.request(
-        `/api/current?lang=nl&at=${song.estimatedStartUtc + 15}`,
-        undefined,
-        bindings,
-        createExecutionContext(),
-      );
-      expect(res.status, tc.label).toBe(200);
-      const body = (await res.json()) as CurrentSongResponse;
-      expect(body.song?.question, tc.label).toBe(song.question);
-      expect(body.song?.officialAnswer, tc.label).toBeUndefined();
-    }
+    const res = await app.request(
+      `/api/current?lang=nl&at=${song.estimatedStartUtc + 15}`,
+      undefined,
+      bindings,
+      createExecutionContext(),
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as CurrentSongResponse;
+    expect(body.song?.question).toBe(song.question);
+    expect(body.song?.officialAnswer).toBeUndefined();
+    expect(runSpy).toHaveBeenCalledTimes(0);
   });
 
-  it("supports preview mode in Dutch and reveals Dutch officialAnswer after attempt", async () => {
+  it("supports preview mode in Dutch and reveals pre-seeded Dutch officialAnswer only after attempt", async () => {
     const song = songByRank(2000);
-    const nlQuestion =
-      'Welk orkestinstrument speelt de opvallende solo in "Touch Me" van The Doors?';
-    const nlAnswer = "Saxofoon (gespeeld door Curtis Amy)";
     const runSpy = vi.fn<AiJudgeBinding["run"]>(async () => ({
-      response: JSON.stringify({ question: nlQuestion, answer: nlAnswer }),
+      response: '{"correct": false}',
     }));
     const bindings = createEnvWithAi({ run: runSpy });
     const app = createApp();
@@ -245,7 +202,7 @@ describe("Dutch language support (on-demand AI translation & bilingual grading)"
     expect(beforeRes.status).toBe(200);
     const beforeBody = (await beforeRes.json()) as CurrentSongResponse;
     expect(beforeBody.source).toBe("preview");
-    expect(beforeBody.song?.question).toBe(nlQuestion);
+    expect(beforeBody.song?.question).toBe(song.questionNl);
     expect(beforeBody.song?.officialAnswer).toBeUndefined();
 
     // Submit Dutch answer in demo mode
@@ -265,7 +222,7 @@ describe("Dutch language support (on-demand AI translation & bilingual grading)"
     const submitBody = (await submitRes.json()) as SubmitAnswerResponse;
     expect(submitBody.isCorrect).toBe(true);
     expect(submitBody.matchMethod).toBe("variant");
-    expect(submitBody.officialAnswer).toBe(nlAnswer);
+    expect(submitBody.officialAnswer).toBe(song.answerNl);
     expect(submitBody.pointsAwarded).toBe(2);
 
     // After attempt: Dutch officialAnswer is revealed
@@ -277,8 +234,45 @@ describe("Dutch language support (on-demand AI translation & bilingual grading)"
     );
     expect(afterRes.status).toBe(200);
     const afterBody = (await afterRes.json()) as CurrentSongResponse;
-    expect(afterBody.song?.officialAnswer).toBe(nlAnswer);
-    expect(runSpy).toHaveBeenCalledTimes(1);
+    expect(afterBody.song?.officialAnswer).toBe(song.answerNl);
+    expect(runSpy).toHaveBeenCalledTimes(0);
+  });
+
+  it("seeds all 2000 pre-generated Dutch translations from db/seed.sql and serves exact curated text", async () => {
+    await env.DB.prepare("DELETE FROM song_translations").run();
+    await seedFullSchedule(env.DB);
+
+    const countRow = await env.DB.prepare(
+      "SELECT COUNT(*) AS total FROM song_translations WHERE lang = 'nl'",
+    ).first<{ total: number }>();
+    expect(countRow?.total).toBe(2000);
+
+    const app = createApp();
+    const res2000 = await app.request(
+      "/api/current?demo=1&rank=2000&lang=nl",
+      undefined,
+      createEnvWithAi(undefined),
+      createExecutionContext(),
+    );
+    expect(res2000.status).toBe(200);
+    const body2000 = (await res2000.json()) as CurrentSongResponse;
+    expect(body2000.song?.question).toBe(
+      'Welk orkestinstrument speelt de opvallende solo in "Touch Me" van The Doors?',
+    );
+    expect(body2000.song?.officialAnswer).toBeUndefined();
+
+    const res1 = await app.request(
+      "/api/current?demo=1&rank=1&lang=nl",
+      undefined,
+      createEnvWithAi(undefined),
+      createExecutionContext(),
+    );
+    expect(res1.status).toBe(200);
+    const body1 = (await res1.json()) as CurrentSongResponse;
+    expect(body1.song?.question).toBe(
+      'Op welk album van Queen uit 1975 staat "Bohemian Rhapsody"?',
+    );
+    expect(body1.song?.officialAnswer).toBeUndefined();
   });
 
   it("rejects invalid lang query parameter and request body field with 400", async () => {
@@ -312,17 +306,6 @@ describe("Dutch language support (on-demand AI translation & bilingual grading)"
   it("accepts both Dutch and English answers when submitting in Dutch and passes officialAnswerNl to AI judge on miss", async () => {
     const song = songByRank(1996);
     const activeTime = new Date((song.estimatedStartUtc + 15) * 1000);
-    const nlQuestion =
-      'Uit welk land komt de rockband Diesel, die een US Top 40-hit had met "Sausolito Summernight"?';
-    const nlAnswer = "Nederland";
-
-    // Pre-seed Dutch translation cache
-    await env.DB.prepare(
-      `INSERT INTO song_translations (song_rank, lang, question, answer, translated_at)
-       VALUES (?1, 'nl', ?2, ?3, ?4)`,
-    )
-      .bind(song.rank, nlQuestion, nlAnswer, song.estimatedStartUtc)
-      .run();
 
     const judgeSpy = vi.fn<AiJudgeBinding["run"]>(async () => ({
       response: '{"correct": true}',
@@ -393,7 +376,6 @@ describe("Dutch language support (on-demand AI translation & bilingual grading)"
   });
 
   it("grades Dutch number words, een article vs één dag, parenthetical prefixes, and Dutch stopwords accurately", () => {
-    // Dutch number words & units
     expect(gradeAnswer("2", "Twee dagen")).toEqual({
       isCorrect: true,
       matchMethod: "variant",
@@ -428,23 +410,17 @@ describe("Dutch language support (on-demand AI translation & bilingual grading)"
       isCorrect: true,
       matchMethod: "variant",
     });
-    expect(
-      gradeAnswer("rood", "Karmozijn (ook bekend als rood)"),
-    ).toEqual({
+    expect(gradeAnswer("rood", "Karmozijn (ook bekend als rood)")).toEqual({
       isCorrect: true,
       matchMethod: "variant",
     });
 
     // Dutch generic words should not match as significant partial tokens
-    expect(
-      gradeAnswer("nederlandse", "Nederlandse zangeres Anouk"),
-    ).toEqual({
+    expect(gradeAnswer("nederlandse", "Nederlandse zangeres Anouk")).toEqual({
       isCorrect: false,
       matchMethod: "none",
     });
-    expect(
-      gradeAnswer("eerste", "Eerste album"),
-    ).toEqual({
+    expect(gradeAnswer("eerste", "Eerste album")).toEqual({
       isCorrect: false,
       matchMethod: "none",
     });
