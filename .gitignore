@@ -1,1 +1,7 @@
+node_modules/
+dist/
+.wrangler/
+.dev.vars
+.vite/
+.worktrees/
 .DS_Store

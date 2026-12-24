@@ -1,0 +1,612 @@
+import type {
+  CurrentSource,
+  Difficulty,
+  Language,
+  MatchMethod,
+} from "../../shared/types.ts";
+import { ApiError } from "../api.ts";
+
+export interface Translations {
+  common: {
+    localFallback: string;
+    ptSingular: string;
+    ptPlural: string;
+    pointSingular: string;
+    pointPlural: string;
+    difficulty: Record<Difficulty, string>;
+    difficultyShort: Record<Difficulty, string>;
+    languageSwitcherLabel: string;
+    langEnglishName: string;
+    langDutchName: string;
+  };
+  app: {
+    loadingPreview: (rank: number) => string;
+    loadingSchedule: string;
+    syncQuizError: string;
+    verifySessionError: string;
+    footer: (tz: string) => string;
+  };
+  header: {
+    previewBadge: string;
+    enterPreview: string;
+    exitPreview: string;
+    playingAs: string;
+    edit: string;
+    editAriaLabel: string;
+    displayNameLabel: string;
+    saving: string;
+    save: string;
+    cancel: string;
+    updateNameError: string;
+  };
+  onboarding: {
+    title: string;
+    subtitle: string;
+    displayNameLabel: string;
+    placeholder: string;
+    metaHint: string;
+    submitting: string;
+    submit: string;
+    saveNameError: string;
+  };
+  tabs: {
+    navLabel: string;
+    quiz: string;
+    leaderboard: string;
+  };
+  preview: {
+    sectionLabel: string;
+    pill: string;
+    note: string;
+    exit: string;
+    prev: (rank?: number) => string;
+    prevAria: (canGoPrev: boolean, rank: number) => string;
+    random: string;
+    randomAria: string;
+    next: (rank?: number) => string;
+    nextAria: (canGoNext: boolean, rank: number) => string;
+    rankLabel: string;
+    go: string;
+    presetsAria: string;
+    errWholeNumber: string;
+    errRange: (min: number, max: number) => string;
+  };
+  broadcast: {
+    preSectionLabel: string;
+    preHeading: string;
+    preCopy: string;
+    startsLabel: (zone: string) => string;
+    yourTimeLabel: (zone: string) => string;
+    openingSong: string;
+    previewCtaCopy: string;
+    previewCtaButton: string;
+    intermissionSectionLabel: string;
+    intermissionHeading: string;
+    intermissionCopy: string;
+    upNext: string;
+    postSectionLabel: string;
+    postHeading: string;
+    postCopy: string;
+  };
+  song: {
+    sectionLabel: string;
+    rankAria: (rank: number) => string;
+    sourceAria: (label: string) => string;
+    sourceLabels: Record<CurrentSource, string>;
+    netherlandsLabel: (zone: string) => string;
+    yourTimeLabel: (zone: string) => string;
+    previewProgressAria: string;
+    previewProgressText: string;
+    triviaQuestion: string;
+    upNextAria: string;
+    upNext: string;
+  };
+  progress: {
+    ariaLabel: string;
+    elapsed: (time: string) => string;
+    left: (time: string) => string;
+  };
+  answer: {
+    matchMethods: Partial<Record<MatchMethod, string>>;
+    correctBadge: (points: number, unit: string) => string;
+    wrongBadge: string;
+    yourAnswerLabel: string;
+    officialAnswerLabel: string;
+    lockedNote: string;
+    needNameError: string;
+    emptyError: string;
+    submitError: string;
+    inputLabel: (points: number, unit: string) => string;
+    placeholder: string;
+    submitting: string;
+    submit: string;
+    hint: string;
+  };
+  leaderboard: {
+    sectionLabel: string;
+    demoKicker: string;
+    liveKicker: string;
+    demoTitle: string;
+    liveTitle: string;
+    refreshAria: string;
+    refreshing: string;
+    refresh: string;
+    demoPill: string;
+    demoBanner: string;
+    metaPrefix: string;
+    updatedAt: (time: string) => string;
+    loadError: string;
+    loading: string;
+    emptyHeading: string;
+    emptyDemo: string;
+    emptyLive: string;
+    podiumAria: string;
+    listAria: string;
+    youBadge: string;
+    correctCount: (count: number) => string;
+    breakdownAria: string;
+    breakdownTitle: Record<Difficulty, string>;
+  };
+  celebration: {
+    kicker: string;
+    ariaLabel: (points: number, pointsWord: string, difficultyLabel?: string) => string;
+    hint: string;
+  };
+  errors: {
+    ALREADY_SUBMITTED: string;
+    SONG_NOT_STARTED: string;
+    SUBMISSION_WINDOW_CLOSED: string;
+    PLAYER_NOT_FOUND: string;
+    SONG_NOT_FOUND: string;
+    DISPLAY_NAME_EMPTY: string;
+    DISPLAY_NAME_TOO_LONG: (max: number) => string;
+    ANSWER_EMPTY: string;
+    ANSWER_TOO_LONG: (max: number) => string;
+  };
+}
+
+export const TRANSLATIONS: Record<Language, Translations> = {
+  en: {
+    common: {
+      localFallback: "Local",
+      ptSingular: "pt",
+      ptPlural: "pts",
+      pointSingular: "point",
+      pointPlural: "points",
+      difficulty: {
+        Easy: "Easy",
+        Medium: "Medium",
+        Hard: "Hard",
+      },
+      difficultyShort: {
+        Easy: "E",
+        Medium: "M",
+        Hard: "H",
+      },
+      languageSwitcherLabel: "Language",
+      langEnglishName: "English",
+      langDutchName: "Nederlands",
+    },
+    app: {
+      loadingPreview: (rank) => `Loading preview song #${rank}…`,
+      loadingSchedule: "Tuning in to the Top 2000 schedule…",
+      syncQuizError: "Unable to sync quiz state",
+      verifySessionError: "Unable to verify player session",
+      footer: (tz) => `Synced with server schedule · Local time zone: ${tz}`,
+    },
+    header: {
+      previewBadge: "Preview Mode · Demo Scoring",
+      enterPreview: "Preview Mode",
+      exitPreview: "Exit Preview",
+      playingAs: "Playing as",
+      edit: "Edit",
+      editAriaLabel: "Edit display name",
+      displayNameLabel: "Display name",
+      saving: "Saving…",
+      save: "Save",
+      cancel: "Cancel",
+      updateNameError: "Could not update display name. Please try again.",
+    },
+    onboarding: {
+      title: "Join the Top 2000 Quiz",
+      subtitle:
+        "Pick a display name for the leaderboard before you start playing. You can change it anytime from the header.",
+      displayNameLabel: "Display name",
+      placeholder: "e.g. Freddie",
+      metaHint: "Shown on the quiz leaderboard",
+      submitting: "Joining…",
+      submit: "Start playing",
+      saveNameError: "Could not save your display name. Please try again.",
+    },
+    tabs: {
+      navLabel: "Quiz navigation",
+      quiz: "Current Question",
+      leaderboard: "Leaderboard",
+    },
+    preview: {
+      sectionLabel: "Preview mode controls",
+      pill: "Preview Mode",
+      note: "Demo answers stay separate from the live leaderboard.",
+      exit: "Exit Preview",
+      prev: (rank) => `← Prev${rank !== undefined ? ` #${rank}` : ""}`,
+      prevAria: (canGoPrev, rank) =>
+        canGoPrev
+          ? `Previous song, rank #${rank}`
+          : "Previous song (at opening rank #2000)",
+      random: "Random",
+      randomAria: "Jump to random song",
+      next: (rank) => `${rank !== undefined ? `#${rank} ` : ""}Next →`,
+      nextAria: (canGoNext, rank) =>
+        canGoNext
+          ? `Next song, rank #${rank}`
+          : "Next song (at final rank #1)",
+      rankLabel: "Rank #",
+      go: "Go",
+      presetsAria: "Preset ranks",
+      errWholeNumber: "Enter a whole number from 1 to 2000.",
+      errRange: (min, max) => `Rank must be between ${min} and ${max}.`,
+    },
+    broadcast: {
+      preSectionLabel: "Broadcast countdown",
+      preHeading: "The Countdown Begins Soon",
+      preCopy:
+        "NPO Radio 2 Top 2000 kicks off on Christmas morning in the Netherlands. Gather your friends and get ready to play along live.",
+      startsLabel: (zone) => `Starts (${zone})`,
+      yourTimeLabel: (zone) => `Your Time (${zone})`,
+      openingSong: "Opening Song",
+      previewCtaCopy:
+        "Want to explore the playlist early? Jump to any rank from #2000 to #1 with isolated demo scoring.",
+      previewCtaButton: "Try Preview Mode",
+      intermissionSectionLabel: "Intermission",
+      intermissionHeading: "Short Radio Break",
+      intermissionCopy:
+        "Between tracks on NPO Radio 2. The next trivia question appears automatically when the next song starts.",
+      upNext: "Up Next",
+      postSectionLabel: "Broadcast complete",
+      postHeading: "Gelukkig Nieuwjaar!",
+      postCopy:
+        "The 2026 NPO Radio 2 Top 2000 broadcast has concluded. Thanks for playing together across time zones — see you next December!",
+    },
+    song: {
+      sectionLabel: "Active song trivia",
+      rankAria: (rank) => `Rank ${rank}`,
+      sourceAria: (label) => `Sync source: ${label}`,
+      sourceLabels: {
+        live: "Live · NPO Radio 2",
+        schedule: "Schedule Estimate",
+        preview: "Preview",
+      },
+      netherlandsLabel: (zone) => `Netherlands (${zone})`,
+      yourTimeLabel: (zone) => `Your Time (${zone})`,
+      previewProgressAria: "Preview mode — no live timer",
+      previewProgressText: "Preview Mode · Any Time",
+      triviaQuestion: "Trivia Question",
+      upNextAria: "Up next",
+      upNext: "Up Next",
+    },
+    progress: {
+      ariaLabel: "Song progress",
+      elapsed: (time) => `${time} elapsed`,
+      left: (time) => `${time} left`,
+    },
+    answer: {
+      matchMethods: {
+        variant: "Matched accepted variant",
+        fuzzy: "Accepted close spelling",
+        partial: "Accepted partial name",
+        ai: "Verified by AI judge",
+      },
+      correctBadge: (points, unit) => `Correct! +${points} ${unit}`,
+      wrongBadge: "Not quite · 0 pts",
+      yourAnswerLabel: "Your answer:",
+      officialAnswerLabel: "Official answer:",
+      lockedNote: "Attempt locked for this song (1 attempt per song).",
+      needNameError: "Set your display name to submit an answer.",
+      emptyError: "Please enter an answer before submitting.",
+      submitError: "Could not submit your answer",
+      inputLabel: (points, unit) => `Your Answer (${points} ${unit})`,
+      placeholder: "Type your answer…",
+      submitting: "Checking…",
+      submit: "Submit",
+      hint: "One attempt per song — make it count!",
+    },
+    leaderboard: {
+      sectionLabel: "Leaderboard standings",
+      demoKicker: "Preview Standings — Demo Mode",
+      liveKicker: "Live Standings",
+      demoTitle: "Preview Standings",
+      liveTitle: "Leaderboard",
+      refreshAria: "Refresh leaderboard",
+      refreshing: "Refreshing…",
+      refresh: "Refresh",
+      demoPill: "Demo Mode",
+      demoBanner:
+        "Showing isolated Preview mode scores only — live broadcast standings are unaffected.",
+      metaPrefix:
+        "Ranked by points, then correct answers, then earliest last correct.",
+      updatedAt: (time) => ` · Updated ${time}`,
+      loadError: "Unable to load leaderboard",
+      loading: "Loading standings…",
+      emptyHeading: "No players yet",
+      emptyDemo:
+        "Try answering a song in Preview mode to appear on the demo standings!",
+      emptyLive:
+        "Join the quiz and answer a question to take the top spot!",
+      podiumAria: "Top 3 players",
+      listAria: "Full player rankings",
+      youBadge: "You",
+      correctCount: (count) => `${count} correct`,
+      breakdownAria: "Correct answers breakdown",
+      breakdownTitle: {
+        Easy: "Easy correct",
+        Medium: "Medium correct",
+        Hard: "Hard correct",
+      },
+    },
+    celebration: {
+      kicker: "Bravo!",
+      ariaLabel: (points, pointsWord, difficultyLabel) =>
+        `Correct! You earned ${points} ${pointsWord}${difficultyLabel ? `, ${difficultyLabel} difficulty` : ""}. Tap or press Escape to dismiss.`,
+      hint: "Tap or press Esc to continue",
+    },
+    errors: {
+      ALREADY_SUBMITTED: "You have already submitted an answer for this song",
+      SONG_NOT_STARTED: "This song has not started yet",
+      SUBMISSION_WINDOW_CLOSED: "Submission window for this song has closed",
+      PLAYER_NOT_FOUND: "Player not found",
+      SONG_NOT_FOUND: "Song not found",
+      DISPLAY_NAME_EMPTY: "Please enter a display name.",
+      DISPLAY_NAME_TOO_LONG: (max) =>
+        `Display name must be ${max} characters or fewer.`,
+      ANSWER_EMPTY: "Please enter an answer before submitting.",
+      ANSWER_TOO_LONG: (max) => `Answer must be ${max} characters or fewer.`,
+    },
+  },
+  nl: {
+    common: {
+      localFallback: "Lokaal",
+      ptSingular: "pt",
+      ptPlural: "ptn",
+      pointSingular: "punt",
+      pointPlural: "punten",
+      difficulty: {
+        Easy: "Makkelijk",
+        Medium: "Gemiddeld",
+        Hard: "Moeilijk",
+      },
+      difficultyShort: {
+        Easy: "Ma",
+        Medium: "Ge",
+        Hard: "Mo",
+      },
+      languageSwitcherLabel: "Taal",
+      langEnglishName: "English",
+      langDutchName: "Nederlands",
+    },
+    app: {
+      loadingPreview: (rank) => `Voorbeeldnummer #${rank} laden…`,
+      loadingSchedule: "Afstemmen op het Top 2000-schema…",
+      syncQuizError: "Kan de quizstatus niet synchroniseren",
+      verifySessionError: "Kan je spelerssessie niet verifiëren",
+      footer: (tz) => `Gesynchroniseerd met het serverschema · Lokale tijdzone: ${tz}`,
+    },
+    header: {
+      previewBadge: "Voorbeeldmodus · Demo-score",
+      enterPreview: "Voorbeeldmodus",
+      exitPreview: "Voorbeeld sluiten",
+      playingAs: "Speelt als",
+      edit: "Wijzig",
+      editAriaLabel: "Weergavenaam wijzigen",
+      displayNameLabel: "Weergavenaam",
+      saving: "Opslaan…",
+      save: "Opslaan",
+      cancel: "Annuleren",
+      updateNameError:
+        "Kan je weergavenaam niet bijwerken. Probeer het opnieuw.",
+    },
+    onboarding: {
+      title: "Speel mee met de Top 2000 Quiz",
+      subtitle:
+        "Kies een weergavenaam voor de ranglijst voordat je begint. Je kunt deze altijd wijzigen in de koptekst.",
+      displayNameLabel: "Weergavenaam",
+      placeholder: "bijv. Freddie",
+      metaHint: "Zichtbaar op de ranglijst",
+      submitting: "Deelnemen…",
+      submit: "Start met spelen",
+      saveNameError:
+        "Kan je weergavenaam niet opslaan. Probeer het opnieuw.",
+    },
+    tabs: {
+      navLabel: "Quiznavigatie",
+      quiz: "Huidige vraag",
+      leaderboard: "Ranglijst",
+    },
+    preview: {
+      sectionLabel: "Bediening voorbeeldmodus",
+      pill: "Voorbeeldmodus",
+      note: "Demo-antwoorden blijven gescheiden van de live ranglijst.",
+      exit: "Voorbeeld sluiten",
+      prev: (rank) => `← Vorige${rank !== undefined ? ` #${rank}` : ""}`,
+      prevAria: (canGoPrev, rank) =>
+        canGoPrev
+          ? `Vorig nummer, positie #${rank}`
+          : "Vorig nummer (bij openingspositie #2000)",
+      random: "Willekeurig",
+      randomAria: "Ga naar een willekeurig nummer",
+      next: (rank) => `${rank !== undefined ? `#${rank} ` : ""}Volgende →`,
+      nextAria: (canGoNext, rank) =>
+        canGoNext
+          ? `Volgend nummer, positie #${rank}`
+          : "Volgend nummer (bij nummer #1)",
+      rankLabel: "Positie #",
+      go: "Ga",
+      presetsAria: "Voorkeursposities",
+      errWholeNumber: "Vul een geheel getal tussen 1 en 2000 in.",
+      errRange: (min, max) => `Positie moet tussen ${min} en ${max} liggen.`,
+    },
+    broadcast: {
+      preSectionLabel: "Aftellen naar de uitzending",
+      preHeading: "Het aftellen begint binnenkort",
+      preCopy:
+        "De NPO Radio 2 Top 2000 start op eerste kerstdag in Nederland. Verzamel je vrienden en maak je klaar om live mee te spelen.",
+      startsLabel: (zone) => `Begint (${zone})`,
+      yourTimeLabel: (zone) => `Jouw tijd (${zone})`,
+      openingSong: "Openingsnummer",
+      previewCtaCopy:
+        "Wil je de lijst alvast verkennen? Spring naar elke positie van #2000 tot #1 met aparte demo-scores.",
+      previewCtaButton: "Probeer voorbeeldmodus",
+      intermissionSectionLabel: "Pauze",
+      intermissionHeading: "Korte radiopauze",
+      intermissionCopy:
+        "Tussen twee nummers op NPO Radio 2. De volgende quizvraag verschijnt automatisch zodra het volgende nummer begint.",
+      upNext: "Hierna",
+      postSectionLabel: "Uitzending afgelopen",
+      postHeading: "Gelukkig Nieuwjaar!",
+      postCopy:
+        "De NPO Radio 2 Top 2000 van 2026 is afgelopen. Bedankt voor het meespelen over alle tijdzones — tot volgende december!",
+    },
+    song: {
+      sectionLabel: "Actieve muziekvraag",
+      rankAria: (rank) => `Positie ${rank}`,
+      sourceAria: (label) => `Bron: ${label}`,
+      sourceLabels: {
+        live: "Live · NPO Radio 2",
+        schedule: "Geschat schema",
+        preview: "Voorbeeld",
+      },
+      netherlandsLabel: (zone) => `Nederland (${zone})`,
+      yourTimeLabel: (zone) => `Jouw tijd (${zone})`,
+      previewProgressAria: "Voorbeeldmodus — geen live timer",
+      previewProgressText: "Voorbeeldmodus · Altijd te spelen",
+      triviaQuestion: "Quizvraag",
+      upNextAria: "Hierna",
+      upNext: "Hierna",
+    },
+    progress: {
+      ariaLabel: "Voortgang van het nummer",
+      elapsed: (time) => `${time} verstreken`,
+      left: (time) => `${time} resterend`,
+    },
+    answer: {
+      matchMethods: {
+        variant: "Geaccepteerde variant",
+        fuzzy: "Kleine spelfout geaccepteerd",
+        partial: "Gedeeltelijke naam geaccepteerd",
+        ai: "Goedgekeurd door AI-jury",
+      },
+      correctBadge: (points, unit) => `Goed! +${points} ${unit}`,
+      wrongBadge: "Helaas · 0 ptn",
+      yourAnswerLabel: "Jouw antwoord:",
+      officialAnswerLabel: "Officieel antwoord:",
+      lockedNote: "Antwoord vastgelegd voor dit nummer (1 poging per nummer).",
+      needNameError: "Stel eerst je weergavenaam in om te antwoorden.",
+      emptyError: "Vul eerst een antwoord in voordat je verzendt.",
+      submitError: "Kon je antwoord niet verzenden",
+      inputLabel: (points, unit) => `Jouw antwoord (${points} ${unit})`,
+      placeholder: "Typ je antwoord…",
+      submitting: "Controleren…",
+      submit: "Verzend",
+      hint: "Eén poging per nummer — maak er iets moois van!",
+    },
+    leaderboard: {
+      sectionLabel: "Ranglijst",
+      demoKicker: "Voorbeeldstand — Demo-modus",
+      liveKicker: "Live stand",
+      demoTitle: "Voorbeeldstand",
+      liveTitle: "Ranglijst",
+      refreshAria: "Ranglijst vernieuwen",
+      refreshing: "Vernieuwen…",
+      refresh: "Vernieuw",
+      demoPill: "Demo-modus",
+      demoBanner:
+        "Toont alleen aparte voorbeeldscores — de live stand blijft ongewijzigd.",
+      metaPrefix:
+        "Gerangschikt op punten, daarna aantal goed, daarna vroegste laatste goede antwoord.",
+      updatedAt: (time) => ` · Bijgewerkt ${time}`,
+      loadError: "Kan de ranglijst niet laden",
+      loading: "Stand laden…",
+      emptyHeading: "Nog geen spelers",
+      emptyDemo:
+        "Beantwoord een vraag in de voorbeeldmodus om in de demo-stand te verschijnen!",
+      emptyLive:
+        "Doe mee en beantwoord een vraag om bovenaan te komen!",
+      podiumAria: "Top 3 spelers",
+      listAria: "Volledige ranglijst",
+      youBadge: "Jij",
+      correctCount: (count) => `${count} goed`,
+      breakdownAria: "Overzicht goede antwoorden",
+      breakdownTitle: {
+        Easy: "Makkelijk goed",
+        Medium: "Gemiddeld goed",
+        Hard: "Moeilijk goed",
+      },
+    },
+    celebration: {
+      kicker: "Bravo!",
+      ariaLabel: (points, pointsWord, difficultyLabel) =>
+        `Goed! Je verdient ${points} ${pointsWord}${difficultyLabel ? `, ${difficultyLabel.toLowerCase()} niveau` : ""}. Tik of druk op Escape om te sluiten.`,
+      hint: "Tik of druk op Esc om door te gaan",
+    },
+    errors: {
+      ALREADY_SUBMITTED: "Je hebt al een antwoord ingediend voor dit nummer",
+      SONG_NOT_STARTED: "Dit nummer is nog niet begonnen",
+      SUBMISSION_WINDOW_CLOSED: "De inzendtermijn voor dit nummer is gesloten",
+      PLAYER_NOT_FOUND: "Speler niet gevonden",
+      SONG_NOT_FOUND: "Nummer niet gevonden",
+      DISPLAY_NAME_EMPTY: "Vul een weergavenaam in.",
+      DISPLAY_NAME_TOO_LONG: (max) =>
+        `Weergavenaam mag maximaal ${max} tekens lang zijn.`,
+      ANSWER_EMPTY: "Vul eerst een antwoord in voordat je verzendt.",
+      ANSWER_TOO_LONG: (max) =>
+        `Antwoord mag maximaal ${max} tekens lang zijn.`,
+    },
+  },
+};
+
+export function formatDifficulty(t: Translations, difficulty: Difficulty): string {
+  return t.common.difficulty[difficulty];
+}
+
+export function formatPointsShort(t: Translations, points: number): string {
+  return `${points} ${points === 1 ? t.common.ptSingular : t.common.ptPlural}`;
+}
+
+export function formatPointsFull(t: Translations, points: number): string {
+  return `${points} ${points === 1 ? t.common.pointSingular : t.common.pointPlural}`;
+}
+
+export function translateApiError(
+  t: Translations,
+  err: unknown,
+  fallback: string,
+  maxLengths?: { displayName?: number; answer?: number },
+): string {
+  if (err instanceof ApiError && err.code) {
+    switch (err.code) {
+      case "ALREADY_SUBMITTED":
+        return t.errors.ALREADY_SUBMITTED;
+      case "SONG_NOT_STARTED":
+        return t.errors.SONG_NOT_STARTED;
+      case "SUBMISSION_WINDOW_CLOSED":
+        return t.errors.SUBMISSION_WINDOW_CLOSED;
+      case "PLAYER_NOT_FOUND":
+        return t.errors.PLAYER_NOT_FOUND;
+      case "SONG_NOT_FOUND":
+        return t.errors.SONG_NOT_FOUND;
+      case "DISPLAY_NAME_EMPTY":
+        return t.errors.DISPLAY_NAME_EMPTY;
+      case "DISPLAY_NAME_TOO_LONG":
+        return t.errors.DISPLAY_NAME_TOO_LONG(maxLengths?.displayName ?? 40);
+      case "ANSWER_EMPTY":
+        return t.errors.ANSWER_EMPTY;
+      case "ANSWER_TOO_LONG":
+        return t.errors.ANSWER_TOO_LONG(maxLengths?.answer ?? 300);
+      default:
+        break;
+    }
+  }
+  if (err instanceof Error && err.message.length > 0) {
+    return err.message;
+  }
+  return fallback;
+}

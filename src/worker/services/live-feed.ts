@@ -1,0 +1,599 @@
+import {
+  CET_OFFSET_SEC,
+  HOUR_SECONDS,
+  LIVE_CACHE_TTL_SEC,
+} from "../../shared/constants.ts";
+import { isRecord } from "../../shared/guards.ts";
+import {
+  normalizeText,
+  similarityRatio,
+  stripLeadingArticle,
+} from "../../shared/text-normalize.ts";
+import type { LiveFeedStatus, LiveMeta } from "../../shared/types.ts";
+import { errorMessage, logError, logWarn } from "../utils/log.ts";
+
+export { LIVE_CACHE_TTL_SEC };
+
+export const DEFAULT_NPO_LIVE_FEED_URL = "https://www.nporadio2.nl/api/tracks";
+export const LIVE_FETCH_TIMEOUT_MS = 3000;
+export const MAX_LIVE_FEED_BYTES = 512 * 1024;
+
+const SLOT_NEIGHBOR_OFFSET_SEC = HOUR_SECONDS;
+const TRACK_END_GRACE_SEC = 15;
+const MAX_FUTURE_START_SKEW_SEC = 60;
+const MAX_ENDED_AGE_SEC = 120;
+const MAX_OPEN_TRACK_AGE_SEC = 600;
+const LIVE_FUZZY_THRESHOLD = 0.85;
+const MIN_LIVE_FUZZY_LENGTH = 5;
+
+interface ParsedLiveTrack {
+  artist: string;
+  title: string;
+  imageUrl: string | null;
+  startSec: number | null;
+  endSec: number | null;
+}
+
+interface CandidateSongRow {
+  rank: number;
+  artist: string;
+  title: string;
+  slot_start_utc: number;
+  slot_end_utc: number;
+  estimated_start_utc: number;
+  estimated_end_utc: number;
+}
+
+interface LiveCacheRow {
+  id: number;
+  fetched_at: number;
+  raw_artist: string | null;
+  raw_title: string | null;
+  matched_rank: number | null;
+  status: LiveFeedStatus;
+}
+
+export type LiveResolution =
+  | { matched: true; rank: number; liveMeta: LiveMeta }
+  | { matched: false; liveMeta?: LiveMeta };
+
+export interface ResolveLiveOptions {
+  db: D1Database;
+  nowSec: number;
+  feedUrl?: string;
+  fetchFn?: typeof fetch;
+}
+
+function toNonEmptyString(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function toImageUrl(record: Record<string, unknown>): string | null {
+  return (
+    toNonEmptyString(record["image_url_400x400"]) ??
+    toNonEmptyString(record["image_url_200x200"]) ??
+    toNonEmptyString(record["imageUrl"])
+  );
+}
+
+/**
+ * Parses NPO timestamps into Unix epoch seconds.
+ * NPO's `/api/tracks` emits naive local CET timestamps (e.g. `"2026-12-22T13:54:15"`)
+ * with no timezone suffix; explicit ISO offsets and `Z` are also honored.
+ */
+export function parseNpoTimestampToUtcSec(value: unknown): number | null {
+  const raw = toNonEmptyString(value);
+  if (!raw) return null;
+
+  if (/(?:Z|[+-]\d{2}:?\d{2})$/i.test(raw)) {
+    const parsedMs = Date.parse(raw);
+    return Number.isNaN(parsedMs) ? null : Math.floor(parsedMs / 1000);
+  }
+
+  const match =
+    /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})(?:\.\d+)?$/.exec(raw);
+  if (!match) return null;
+
+  const year = Number.parseInt(match[1]!, 10);
+  const month = Number.parseInt(match[2]!, 10);
+  const day = Number.parseInt(match[3]!, 10);
+  const hour = Number.parseInt(match[4]!, 10);
+  const minute = Number.parseInt(match[5]!, 10);
+  const second = Number.parseInt(match[6]!, 10);
+
+  if (
+    month < 1 ||
+    month > 12 ||
+    day < 1 ||
+    day > 31 ||
+    hour > 23 ||
+    minute > 59 ||
+    second > 59
+  ) {
+    return null;
+  }
+
+  const localEpochSec = Math.floor(
+    Date.UTC(year, month - 1, day, hour, minute, second) / 1000,
+  );
+  return localEpochSec - CET_OFFSET_SEC;
+}
+
+function parseTrackObject(value: unknown): ParsedLiveTrack | null {
+  if (!isRecord(value)) return null;
+
+  const artist = toNonEmptyString(value["artist"]);
+  const title = toNonEmptyString(value["title"]);
+  if (!artist || !title) return null;
+
+  const startSec = parseNpoTimestampToUtcSec(
+    value["startdatetime"] ?? value["startDateTime"] ?? value["startedAt"],
+  );
+  const endSec = parseNpoTimestampToUtcSec(
+    value["enddatetime"] ?? value["endDateTime"] ?? value["endedAt"],
+  );
+
+  return {
+    artist,
+    title,
+    imageUrl: toImageUrl(value),
+    startSec,
+    endSec,
+  };
+}
+
+/**
+ * Extracts the currently active live track from supported payload shapes:
+ * - NPO Radio 2 `{ data: [{ artist, title, startdatetime?, enddatetime?, ... }] }`
+ * - Wrapper `{ nowPlaying: { artist, title, ... } }`
+ * - Generic flat `{ artist, title, ... }`
+ */
+export function extractActiveTrack(
+  payload: unknown,
+  nowSec: number,
+): ParsedLiveTrack | null {
+  if (!isRecord(payload)) return null;
+
+  const dataField = payload["data"];
+  if (Array.isArray(dataField)) {
+    const parsedTracks: Array<{ track: ParsedLiveTrack; index: number }> = [];
+    for (let i = 0; i < dataField.length; i++) {
+      const track = parseTrackObject(dataField[i]);
+      if (track) {
+        parsedTracks.push({ track, index: i });
+      }
+    }
+
+    if (parsedTracks.length === 0) return null;
+
+    const timestamped = parsedTracks.filter(
+      (entry) => entry.track.startSec !== null,
+    );
+    if (timestamped.length === 0) {
+      return parsedTracks[0]!.track;
+    }
+
+    const candidatesNotFarFuture = timestamped.filter(
+      (entry) => entry.track.startSec! <= nowSec + MAX_FUTURE_START_SKEW_SEC,
+    );
+    if (candidatesNotFarFuture.length === 0) return null;
+
+    const active = candidatesNotFarFuture.filter(({ track }) => {
+      if (track.endSec !== null) {
+        return nowSec <= track.endSec + TRACK_END_GRACE_SEC;
+      }
+      return nowSec - track.startSec! <= MAX_OPEN_TRACK_AGE_SEC;
+    });
+
+    const sortByNewestStart = (
+      a: { track: ParsedLiveTrack; index: number },
+      b: { track: ParsedLiveTrack; index: number },
+    ) => {
+      const delta = b.track.startSec! - a.track.startSec!;
+      return delta !== 0 ? delta : a.index - b.index;
+    };
+
+    if (active.length > 0) {
+      active.sort(sortByNewestStart);
+      return active[0]!.track;
+    }
+
+    // No strictly active window; allow a very recently finished track only.
+    candidatesNotFarFuture.sort(sortByNewestStart);
+    const newest = candidatesNotFarFuture[0]!.track;
+    if (newest.endSec !== null) {
+      return nowSec - newest.endSec <= MAX_ENDED_AGE_SEC ? newest : null;
+    }
+    return nowSec - newest.startSec! <= MAX_OPEN_TRACK_AGE_SEC ? newest : null;
+  }
+
+  const nowPlaying = payload["nowPlaying"];
+  if (isRecord(nowPlaying)) {
+    return parseTrackObject(nowPlaying);
+  }
+
+  return parseTrackObject(payload);
+}
+
+/**
+ * Normalizes artist/title strings for fuzzy matching.
+ * Explicitly folds `ø`/`Ø` and other non-NFD characters before diacritic stripping.
+ */
+export function normalizeForLiveMatch(raw: string): string {
+  return normalizeText(raw);
+}
+
+function stripParentheticals(raw: string): string {
+  return raw.replace(/\([^)]*\)/g, " ").replace(/\[[^\]]*\]/g, " ");
+}
+
+function extractArtistParts(raw: string): string[] {
+  const parts = raw
+    .split(/(?:\s+(?:feat\.?|featuring|ft\.?|with|vs\.?|&)\s+|\s*[,/]\s*)/i)
+    .map((part) => normalizeForLiveMatch(part))
+    .filter((part) => part.length >= 2);
+
+  const unique = new Set<string>();
+  for (const part of parts) {
+    unique.add(part);
+    const withoutArticle = stripLeadingArticle(part);
+    if (withoutArticle.length >= 2) {
+      unique.add(withoutArticle);
+    }
+  }
+  return Array.from(unique);
+}
+
+function matchesFuzzyPair(a: string, b: string): boolean {
+  if (a.length < MIN_LIVE_FUZZY_LENGTH || b.length < MIN_LIVE_FUZZY_LENGTH) {
+    return false;
+  }
+  return similarityRatio(a, b) >= LIVE_FUZZY_THRESHOLD;
+}
+
+function scoreTitleMatch(liveTitle: string, songTitle: string): number {
+  const liveNorm = normalizeForLiveMatch(liveTitle);
+  const songNorm = normalizeForLiveMatch(songTitle);
+  if (!liveNorm || !songNorm) return 0;
+
+  if (liveNorm === songNorm) return 100;
+
+  const liveNoArticle = stripLeadingArticle(liveNorm);
+  const songNoArticle = stripLeadingArticle(songNorm);
+  if (liveNoArticle && liveNoArticle === songNoArticle) return 95;
+
+  const liveCore = normalizeForLiveMatch(stripParentheticals(liveTitle));
+  const songCore = normalizeForLiveMatch(stripParentheticals(songTitle));
+  if (liveCore.length >= 2 && liveCore === songCore) return 90;
+
+  const liveCoreNoArticle = stripLeadingArticle(liveCore);
+  const songCoreNoArticle = stripLeadingArticle(songCore);
+  if (liveCoreNoArticle.length >= 2 && liveCoreNoArticle === songCoreNoArticle) {
+    return 85;
+  }
+
+  if (
+    matchesFuzzyPair(liveNoArticle, songNoArticle) ||
+    matchesFuzzyPair(liveCoreNoArticle, songCoreNoArticle)
+  ) {
+    return 70;
+  }
+
+  return 0;
+}
+
+function scoreArtistMatch(liveArtist: string, songArtist: string): number {
+  const liveNorm = normalizeForLiveMatch(liveArtist);
+  const songNorm = normalizeForLiveMatch(songArtist);
+  if (!liveNorm || !songNorm) return 0;
+
+  if (liveNorm === songNorm) return 100;
+
+  const liveNoArticle = stripLeadingArticle(liveNorm);
+  const songNoArticle = stripLeadingArticle(songNorm);
+  if (liveNoArticle && liveNoArticle === songNoArticle) return 95;
+
+  const liveParts = extractArtistParts(liveArtist);
+  const songParts = extractArtistParts(songArtist);
+  if (liveParts.length === 0 || songParts.length === 0) return 0;
+
+  if (liveParts[0] === songParts[0]) return 85;
+
+  const songPartSet = new Set(songParts);
+  for (const part of liveParts) {
+    if (songPartSet.has(part)) return 75;
+  }
+
+  for (const livePart of liveParts) {
+    for (const songPart of songParts) {
+      if (matchesFuzzyPair(livePart, songPart)) return 65;
+    }
+  }
+
+  return 0;
+}
+
+function matchLiveTrackToSong(
+  track: ParsedLiveTrack,
+  candidates: CandidateSongRow[],
+  nowSec: number,
+): CandidateSongRow | null {
+  let bestSong: CandidateSongRow | null = null;
+  let bestScore = 0;
+  let bestDistance = Number.POSITIVE_INFINITY;
+
+  for (const candidate of candidates) {
+    const titleScore = scoreTitleMatch(track.title, candidate.title);
+    if (titleScore === 0) continue;
+
+    const artistScore = scoreArtistMatch(track.artist, candidate.artist);
+    if (artistScore === 0) continue;
+
+    const inCurrentSlot =
+      candidate.slot_start_utc <= nowSec && nowSec < candidate.slot_end_utc;
+    const totalScore = titleScore + artistScore + (inCurrentSlot ? 5 : 0);
+    const distance = Math.abs(candidate.estimated_start_utc - nowSec);
+
+    if (
+      totalScore > bestScore ||
+      (totalScore === bestScore && distance < bestDistance)
+    ) {
+      bestScore = totalScore;
+      bestDistance = distance;
+      bestSong = candidate;
+    }
+  }
+
+  return bestSong;
+}
+
+async function readLiveCache(db: D1Database): Promise<LiveCacheRow | null> {
+  try {
+    return await db
+      .prepare(
+        "SELECT id, fetched_at, raw_artist, raw_title, matched_rank, status FROM live_cache WHERE id = 1",
+      )
+      .first<LiveCacheRow>();
+  } catch (err) {
+    logError("live_cache_read_failed", { error: errorMessage(err) });
+    return null;
+  }
+}
+
+export async function isLiveCacheMatchedForSong(
+  db: D1Database,
+  songRank: number,
+  nowSec: number,
+  maxAgeSec: number,
+): Promise<boolean> {
+  const cached = await readLiveCache(db);
+  if (!cached) {
+    return false;
+  }
+  return (
+    cached.status === "matched" &&
+    cached.matched_rank === songRank &&
+    nowSec >= cached.fetched_at &&
+    nowSec - cached.fetched_at <= maxAgeSec
+  );
+}
+
+async function writeLiveCache(
+  db: D1Database,
+  row: Omit<LiveCacheRow, "id">,
+): Promise<void> {
+  try {
+    await db
+      .prepare(
+        `INSERT OR REPLACE INTO live_cache (id, fetched_at, raw_artist, raw_title, matched_rank, status)
+         VALUES (1, ?1, ?2, ?3, ?4, ?5)`,
+      )
+      .bind(
+        row.fetched_at,
+        row.raw_artist,
+        row.raw_title,
+        row.matched_rank,
+        row.status,
+      )
+      .run();
+  } catch (err) {
+    logError("live_cache_write_failed", { error: errorMessage(err) });
+  }
+}
+
+async function readBoundedJson(
+  res: Response,
+  maxBytes: number = MAX_LIVE_FEED_BYTES,
+): Promise<unknown> {
+  const contentLengthHeader = res.headers.get("content-length");
+  if (contentLengthHeader) {
+    const declaredLength = Number(contentLengthHeader);
+    if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
+      throw new Error(`Live feed response exceeds ${maxBytes} bytes`);
+    }
+  }
+
+  if (!res.body) {
+    const text = await res.text();
+    if (new TextEncoder().encode(text).byteLength > maxBytes) {
+      throw new Error(`Live feed response exceeds ${maxBytes} bytes`);
+    }
+    return JSON.parse(text) as unknown;
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let totalBytes = 0;
+  let text = "";
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) {
+        break;
+      }
+      totalBytes += value.byteLength;
+      if (totalBytes > maxBytes) {
+        await reader.cancel();
+        throw new Error(`Live feed response exceeds ${maxBytes} bytes`);
+      }
+      text += decoder.decode(value, { stream: true });
+    }
+    text += decoder.decode();
+  } finally {
+    reader.releaseLock();
+  }
+
+  return JSON.parse(text) as unknown;
+}
+
+async function loadAdjacentSlotCandidates(
+  db: D1Database,
+  nowSec: number,
+): Promise<CandidateSongRow[]> {
+  const currentSlotStart =
+    Math.floor(nowSec / SLOT_NEIGHBOR_OFFSET_SEC) * SLOT_NEIGHBOR_OFFSET_SEC;
+  const result = await db
+    .prepare(
+      `SELECT rank, artist, title, slot_start_utc, slot_end_utc, estimated_start_utc, estimated_end_utc
+       FROM songs
+       WHERE slot_start_utc >= ?1 AND slot_start_utc <= ?2
+       ORDER BY slot_start_utc ASC, rank DESC`,
+    )
+    .bind(
+      currentSlotStart - SLOT_NEIGHBOR_OFFSET_SEC,
+      currentSlotStart + SLOT_NEIGHBOR_OFFSET_SEC,
+    )
+    .all<CandidateSongRow>();
+
+  return result.results ?? [];
+}
+
+export async function resolveLiveSong(
+  options: ResolveLiveOptions,
+): Promise<LiveResolution> {
+  const { db, nowSec } = options;
+  const cached = await readLiveCache(db);
+
+  if (
+    cached &&
+    nowSec >= cached.fetched_at &&
+    nowSec - cached.fetched_at < LIVE_CACHE_TTL_SEC
+  ) {
+    const liveMeta: LiveMeta = {
+      fetchedAt: cached.fetched_at,
+      rawArtist: cached.raw_artist,
+      rawTitle: cached.raw_title,
+      status: cached.status,
+    };
+
+    if (cached.status === "matched" && cached.matched_rank !== null) {
+      return { matched: true, rank: cached.matched_rank, liveMeta };
+    }
+    return { matched: false, liveMeta };
+  }
+
+  const feedUrl = options.feedUrl?.trim() || DEFAULT_NPO_LIVE_FEED_URL;
+  const fetchFn = options.fetchFn ?? fetch;
+
+  let payload: unknown;
+  try {
+    const res = await fetchFn(feedUrl, {
+      signal: AbortSignal.timeout(LIVE_FETCH_TIMEOUT_MS),
+      headers: { Accept: "application/json" },
+    });
+    if (!res.ok) {
+      logWarn("live_feed_http_error", { status: res.status });
+      await writeLiveCache(db, {
+        fetched_at: nowSec,
+        raw_artist: null,
+        raw_title: null,
+        matched_rank: null,
+        status: "error",
+      });
+      return { matched: false };
+    }
+    payload = await readBoundedJson(res);
+  } catch (err) {
+    logWarn("live_feed_fetch_failed", { error: errorMessage(err) });
+    await writeLiveCache(db, {
+      fetched_at: nowSec,
+      raw_artist: null,
+      raw_title: null,
+      matched_rank: null,
+      status: "error",
+    });
+    return { matched: false };
+  }
+
+  const activeTrack = extractActiveTrack(payload, nowSec);
+  if (!activeTrack) {
+    await writeLiveCache(db, {
+      fetched_at: nowSec,
+      raw_artist: null,
+      raw_title: null,
+      matched_rank: null,
+      status: "empty",
+    });
+    return { matched: false };
+  }
+
+  let matchedSong: CandidateSongRow | null = null;
+  try {
+    const candidates = await loadAdjacentSlotCandidates(db, nowSec);
+    matchedSong = matchLiveTrackToSong(activeTrack, candidates, nowSec);
+  } catch (err) {
+    logError("live_feed_match_failed", { error: errorMessage(err) });
+    await writeLiveCache(db, {
+      fetched_at: nowSec,
+      raw_artist: activeTrack.artist,
+      raw_title: activeTrack.title,
+      matched_rank: null,
+      status: "error",
+    });
+    return { matched: false };
+  }
+
+  if (!matchedSong) {
+    await writeLiveCache(db, {
+      fetched_at: nowSec,
+      raw_artist: activeTrack.artist,
+      raw_title: activeTrack.title,
+      matched_rank: null,
+      status: "unmatched",
+    });
+    return {
+      matched: false,
+      liveMeta: {
+        fetchedAt: nowSec,
+        rawArtist: activeTrack.artist,
+        rawTitle: activeTrack.title,
+        status: "unmatched",
+      },
+    };
+  }
+
+  await writeLiveCache(db, {
+    fetched_at: nowSec,
+    raw_artist: activeTrack.artist,
+    raw_title: activeTrack.title,
+    matched_rank: matchedSong.rank,
+    status: "matched",
+  });
+
+  const liveMeta: LiveMeta = {
+    fetchedAt: nowSec,
+    rawArtist: activeTrack.artist,
+    rawTitle: activeTrack.title,
+    status: "matched",
+    ...(activeTrack.imageUrl ? { imageUrl: activeTrack.imageUrl } : {}),
+  };
+
+  return {
+    matched: true,
+    rank: matchedSong.rank,
+    liveMeta,
+  };
+}

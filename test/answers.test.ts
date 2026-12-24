@@ -1,0 +1,1092 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { createExecutionContext } from "cloudflare:test";
+import { env } from "cloudflare:workers";
+import { buildSchedule } from "../src/shared/schedule-builder.ts";
+import type {
+  CurrentSongResponse,
+  PlayerResponse,
+  RawCsvSong,
+  SubmitAnswerResponse,
+} from "../src/shared/types.ts";
+import { createApp } from "../src/worker/app.ts";
+import { gradeAnswer } from "../src/worker/services/grader.ts";
+import { applyTestMigrations, seedSongs } from "./helpers/test-db.ts";
+
+// Real curated trivia rows from the 2026 TOP 2000 CSV (exploration-notes.md)
+const SAMPLE_SONGS: RawCsvSong[] = [
+  {
+    rank: 2000,
+    artist: "The Doors",
+    title: "Touch Me",
+    year: 1969,
+    dateCet: "2026-12-25",
+    timeSlotCet: "00:00-01:00",
+    dateEet: "2026-12-25",
+    timeSlotEet: "01:00-02:00",
+    difficulty: "Medium",
+    question:
+      'Which orchestral instrument plays the prominent solo in The Doors\' "Touch Me"?',
+    answer: "Saxophone (played by Curtis Amy)",
+  },
+  {
+    rank: 1999,
+    artist: "Gilbert Bécaud",
+    title: "Nathalie",
+    year: 1964,
+    dateCet: "2026-12-25",
+    timeSlotCet: "00:00-01:00",
+    dateEet: "2026-12-25",
+    timeSlotEet: "01:00-02:00",
+    difficulty: "Easy",
+    question:
+      'In which Russian city does the story of Gilbert Bécaud\'s "Nathalie" take place?',
+    answer: "Moscow (Red Square)",
+  },
+  {
+    rank: 1996,
+    artist: "Diesel",
+    title: "Sausolito Summernight",
+    year: 1980,
+    dateCet: "2026-12-25",
+    timeSlotCet: "00:00-01:00",
+    dateEet: "2026-12-25",
+    timeSlotEet: "01:00-02:00",
+    difficulty: "Hard",
+    question:
+      'Which country is the rock band Diesel, who had a US Top 40 hit with "Sausolito Summernight", originally from?',
+    answer: "The Netherlands",
+  },
+  {
+    rank: 1995,
+    artist: "David Bowie",
+    title: "Blackstar",
+    year: 2015,
+    dateCet: "2026-12-25",
+    timeSlotCet: "00:00-01:00",
+    dateEet: "2026-12-25",
+    timeSlotEet: "01:00-02:00",
+    difficulty: "Easy",
+    question:
+      'How many days after the release of the album "Blackstar" did David Bowie pass away in January 2016?',
+    answer: "Two days",
+  },
+  {
+    rank: 1994,
+    artist: "Donna Summer",
+    title: "Last Dance",
+    year: 1978,
+    dateCet: "2026-12-25",
+    timeSlotCet: "00:00-01:00",
+    dateEet: "2026-12-25",
+    timeSlotEet: "01:00-02:00",
+    difficulty: "Medium",
+    question:
+      'Which major film award did Donna Summer\'s "Last Dance" (from "Thank God It\'s Friday") win?',
+    answer: "Academy Award (Oscar) for Best Original Song",
+  },
+  {
+    rank: 1993,
+    artist: "Foster The People",
+    title: "Pumped Up Kicks",
+    year: 2011,
+    dateCet: "2026-12-25",
+    timeSlotCet: "00:00-01:00",
+    dateEet: "2026-12-25",
+    timeSlotEet: "01:00-02:00",
+    difficulty: "Easy",
+    question:
+      'Despite its upbeat melody, what dark topic are the lyrics of "Pumped Up Kicks" actually about?',
+    answer: "A troubled youth's homicidal thoughts / a school shooting",
+  },
+  {
+    rank: 1992,
+    artist: "YUNGBLUD",
+    title: "Zombie",
+    year: 2025,
+    dateCet: "2026-12-25",
+    timeSlotCet: "00:00-01:00",
+    dateEet: "2026-12-25",
+    timeSlotEet: "01:00-02:00",
+    difficulty: "Hard",
+    question:
+      'Which British actress stars in the official music video for YUNGBLUD\'s 2025 ballad "Zombie"?',
+    answer: "Florence Pugh",
+  },
+  {
+    rank: 1965,
+    artist: "Grace Jones",
+    title: "La Vie En Rose",
+    year: 1977,
+    dateCet: "2026-12-25",
+    timeSlotCet: "02:00-03:00",
+    dateEet: "2026-12-25",
+    timeSlotEet: "03:00-04:00",
+    difficulty: "Easy",
+    question:
+      'Which legendary French singer originally made "La Vie en Rose" famous in 1947?',
+    answer: "Édith Piaf",
+  },
+  {
+    rank: 1834,
+    artist: "Frank Ocean",
+    title: "Pink + White",
+    year: 2016,
+    dateCet: "2026-12-25",
+    timeSlotCet: "12:00-13:00",
+    dateEet: "2026-12-25",
+    timeSlotEet: "13:00-14:00",
+    difficulty: "Hard",
+    question:
+      'Which famous R&B/pop superstar provides uncredited background vocals on Frank Ocean\'s "Pink + White"?',
+    answer: "Beyoncé",
+  },
+  {
+    rank: 1810,
+    artist: "Therapy?",
+    title: "Diane",
+    year: 1995,
+    dateCet: "2026-12-25",
+    timeSlotCet: "14:00-15:00",
+    dateEet: "2026-12-25",
+    timeSlotEet: "15:00-16:00",
+    difficulty: "Hard",
+    question:
+      'Which influential American punk rock band originally wrote and recorded "Diane" before Therapy? covered it in 1995?',
+    answer: "Hüsker Dü",
+  },
+  {
+    rank: 1615,
+    artist: "Yes",
+    title: "Close To The Edge (Albumversie)",
+    year: 1972,
+    dateCet: "2026-12-26",
+    timeSlotCet: "05:00-06:00",
+    dateEet: "2026-12-26",
+    timeSlotEet: "06:00-07:00",
+    difficulty: "Hard",
+    question:
+      'How many total tracks appear on Yes\'s original 1972 studio album "Close To The Edge"?',
+    answer: "Three tracks",
+  },
+  {
+    rank: 4,
+    artist: "Coldplay",
+    title: "Fix You",
+    year: 2005,
+    dateCet: "2026-12-31",
+    timeSlotCet: "23:00-00:00",
+    dateEet: "2027-01-01",
+    timeSlotEet: "00:00-01:00",
+    difficulty: "Easy",
+    question: 'On which 2005 Coldplay album does "Fix You" appear?',
+    answer: "X&Y",
+  },
+  {
+    rank: 1,
+    artist: "Queen",
+    title: "Bohemian Rhapsody",
+    year: 1975,
+    dateCet: "2026-12-31",
+    timeSlotCet: "23:00-00:00",
+    dateEet: "2027-01-01",
+    timeSlotEet: "00:00-01:00",
+    difficulty: "Easy",
+    question: 'On which 1975 Queen album does "Bohemian Rhapsody" appear?',
+    answer: "A Night at the Opera",
+  },
+];
+
+const SCHEDULED_SONGS = buildSchedule(SAMPLE_SONGS);
+
+function songByRank(rank: number) {
+  const found = SCHEDULED_SONGS.find((s) => s.rank === rank);
+  if (!found) {
+    throw new Error(`Missing scheduled song rank ${rank}`);
+  }
+  return found;
+}
+
+function postJson(body: unknown): RequestInit {
+  return {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  };
+}
+
+async function createTestPlayer(
+  app: ReturnType<typeof createApp>,
+  displayName = "Quizzer",
+): Promise<PlayerResponse> {
+  const res = await app.request(
+    "/api/players",
+    postJson({ displayName }),
+    env,
+    createExecutionContext(),
+  );
+  expect(res.status).toBe(201);
+  return (await res.json()) as PlayerResponse;
+}
+
+describe("POST /api/answers & 1-attempt reveal", () => {
+  beforeEach(async () => {
+    await applyTestMigrations(env.DB);
+    await seedSongs(SCHEDULED_SONGS, env.DB);
+  });
+
+  it("grades a correct active answer, awards difficulty points, omits officialAnswer before submit, and reveals on GET /api/current", async () => {
+    const song = songByRank(2000); // Medium (2 pts)
+    const activeTime = new Date((song.estimatedStartUtc + 30) * 1000);
+    const app = createApp({ now: () => activeTime });
+    const player = await createTestPlayer(app);
+
+    // Before submitting, GET /api/current with playerId omits officialAnswer and has null attempt
+    const beforeRes = await app.request(
+      `/api/current?playerId=${player.id}&at=${song.estimatedStartUtc + 30}`,
+      undefined,
+      env,
+      createExecutionContext(),
+    );
+    expect(beforeRes.status).toBe(200);
+    const beforeBody = (await beforeRes.json()) as CurrentSongResponse;
+    expect(beforeBody.attempt).toBeNull();
+    expect("officialAnswer" in (beforeBody.song ?? {})).toBe(false);
+    expect(JSON.stringify(beforeBody)).not.toContain("Saxophone");
+
+    // Submit answer
+    const submitRes = await app.request(
+      "/api/answers",
+      postJson({
+        playerId: player.id,
+        songRank: 2000,
+        answer: "Saxophone (played by Curtis Amy)",
+      }),
+      env,
+      createExecutionContext(),
+    );
+    expect(submitRes.status).toBe(201);
+    const submitted = (await submitRes.json()) as SubmitAnswerResponse;
+    expect(submitted).toEqual({
+      isCorrect: true,
+      pointsAwarded: 2,
+      officialAnswer: "Saxophone (played by Curtis Amy)",
+      matchMethod: "exact",
+      submittedAt: song.estimatedStartUtc + 30,
+      playerTotals: {
+        totalPoints: 2,
+        correctCount: 1,
+        easyCount: 0,
+        mediumCount: 1,
+        hardCount: 0,
+        lastCorrectAt: song.estimatedStartUtc + 30,
+      },
+    });
+
+    // After submitting, reload/re-poll reveals locked attempt + officialAnswer
+    const afterRes = await app.request(
+      `/api/current?playerId=${player.id}&at=${song.estimatedStartUtc + 45}`,
+      undefined,
+      env,
+      createExecutionContext(),
+    );
+    expect(afterRes.status).toBe(200);
+    const afterBody = (await afterRes.json()) as CurrentSongResponse;
+    expect(afterBody.song?.officialAnswer).toBe(
+      "Saxophone (played by Curtis Amy)",
+    );
+    expect(afterBody.attempt).toEqual({
+      submittedText: "Saxophone (played by Curtis Amy)",
+      isCorrect: true,
+      pointsAwarded: 2,
+      matchMethod: "exact",
+      submittedAt: song.estimatedStartUtc + 30,
+    });
+
+    // Another player who has NOT answered still must NOT see officialAnswer
+    const otherPlayer = await createTestPlayer(app, "Other");
+    const otherRes = await app.request(
+      `/api/current?playerId=${otherPlayer.id}&at=${song.estimatedStartUtc + 45}`,
+      undefined,
+      env,
+      createExecutionContext(),
+    );
+    const otherBody = (await otherRes.json()) as CurrentSongResponse;
+    expect(otherBody.attempt).toBeNull();
+    expect("officialAnswer" in (otherBody.song ?? {})).toBe(false);
+    expect(JSON.stringify(otherBody)).not.toContain("Saxophone");
+  });
+
+  it("reveals locked attempt and officialAnswer on live-matched GET /api/current responses", async () => {
+    const song = songByRank(2000);
+    const activeTime = new Date((song.estimatedStartUtc + 30) * 1000);
+    const fetchLiveFeed: typeof fetch = async () =>
+      new Response(
+        JSON.stringify({
+          data: [{ artist: "The Doors", title: "Touch Me" }],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+
+    const app = createApp({ now: () => activeTime, fetchLiveFeed });
+    const player = await createTestPlayer(app, "LivePlayer");
+
+    const beforeRes = await app.request(
+      `/api/current?playerId=${player.id}`,
+      undefined,
+      env,
+      createExecutionContext(),
+    );
+    expect(beforeRes.status).toBe(200);
+    const beforeBody = (await beforeRes.json()) as CurrentSongResponse;
+    expect(beforeBody.source).toBe("live");
+    expect(beforeBody.song?.rank).toBe(2000);
+    expect(beforeBody.attempt).toBeNull();
+    expect("officialAnswer" in (beforeBody.song ?? {})).toBe(false);
+
+    const submitRes = await app.request(
+      "/api/answers",
+      postJson({ playerId: player.id, songRank: 2000, answer: "Saxophone" }),
+      env,
+      createExecutionContext(),
+    );
+    expect(submitRes.status).toBe(201);
+
+    const afterRes = await app.request(
+      `/api/current?playerId=${player.id}`,
+      undefined,
+      env,
+      createExecutionContext(),
+    );
+    expect(afterRes.status).toBe(200);
+    const afterBody = (await afterRes.json()) as CurrentSongResponse;
+    expect(afterBody.source).toBe("live");
+    expect(afterBody.attempt?.isCorrect).toBe(true);
+    expect(afterBody.attempt?.matchMethod).toBe("variant");
+    expect(afterBody.song?.officialAnswer).toBe(
+      "Saxophone (played by Curtis Amy)",
+    );
+  });
+
+  it("enforces the 15-second grace window and rejects future or expired live submissions", async () => {
+    const song = songByRank(2000);
+    const playerRes = await createApp({
+      now: () => new Date(song.estimatedStartUtc * 1000),
+    }).request(
+      "/api/players",
+      postJson({ displayName: "Timer" }),
+      env,
+      createExecutionContext(),
+    );
+    const player = (await playerRes.json()) as PlayerResponse;
+
+    // 1s before start -> rejected 409
+    const beforeApp = createApp({
+      now: () => new Date((song.estimatedStartUtc - 1) * 1000),
+    });
+    const tooEarlyRes = await beforeApp.request(
+      "/api/answers",
+      postJson({ playerId: player.id, songRank: 2000, answer: "Saxophone" }),
+      env,
+      createExecutionContext(),
+    );
+    expect(tooEarlyRes.status).toBe(409);
+
+    // 16s after estimated_end_utc -> rejected 409
+    const expiredApp = createApp({
+      now: () => new Date((song.estimatedEndUtc + 16) * 1000),
+    });
+    const expiredRes = await expiredApp.request(
+      "/api/answers",
+      postJson({ playerId: player.id, songRank: 2000, answer: "Saxophone" }),
+      env,
+      createExecutionContext(),
+    );
+    expect(expiredRes.status).toBe(409);
+
+    // Exactly 15s after estimated_end_utc -> accepted 201
+    const graceApp = createApp({
+      now: () => new Date((song.estimatedEndUtc + 15) * 1000),
+    });
+    const graceRes = await graceApp.request(
+      "/api/answers",
+      postJson({
+        playerId: player.id,
+        songRank: 2000,
+        answer: "Saxophone (played by Curtis Amy)",
+      }),
+      env,
+      createExecutionContext(),
+    );
+    expect(graceRes.status).toBe(201);
+    const graceBody = (await graceRes.json()) as SubmitAnswerResponse;
+    expect(graceBody.isCorrect).toBe(true);
+    expect(graceBody.pointsAwarded).toBe(2);
+  });
+
+  it("enforces one attempt per player per song and rejects duplicates with 409", async () => {
+    const song = songByRank(1999); // Easy (1 pt)
+    const app = createApp({
+      now: () => new Date((song.estimatedStartUtc + 10) * 1000),
+    });
+    const player = await createTestPlayer(app, "Once");
+
+    const firstRes = await app.request(
+      "/api/answers",
+      postJson({ playerId: player.id, songRank: 1999, answer: "Paris" }),
+      env,
+      createExecutionContext(),
+    );
+    expect(firstRes.status).toBe(201);
+    const first = (await firstRes.json()) as SubmitAnswerResponse;
+    expect(first.isCorrect).toBe(false);
+    expect(first.pointsAwarded).toBe(0);
+    expect(first.matchMethod).toBe("none");
+    expect(first.officialAnswer).toBe("Moscow (Red Square)");
+    expect(first.playerTotals.totalPoints).toBe(0);
+    expect(first.playerTotals.correctCount).toBe(0);
+
+    // Second attempt with the right answer must be rejected
+    const secondRes = await app.request(
+      "/api/answers",
+      postJson({
+        playerId: player.id,
+        songRank: 1999,
+        answer: "Moscow (Red Square)",
+      }),
+      env,
+      createExecutionContext(),
+    );
+    expect(secondRes.status).toBe(409);
+
+    // Original locked wrong attempt remains on GET /api/current
+    const currentRes = await app.request(
+      `/api/current?playerId=${player.id}&at=${song.estimatedStartUtc + 20}`,
+      undefined,
+      env,
+      createExecutionContext(),
+    );
+    const current = (await currentRes.json()) as CurrentSongResponse;
+    expect(current.attempt?.submittedText).toBe("Paris");
+    expect(current.attempt?.isCorrect).toBe(false);
+    expect(current.song?.officialAnswer).toBe("Moscow (Red Square)");
+  });
+
+  it("validates request body, unknown player, and unknown songRank", async () => {
+    const song = songByRank(2000);
+    const app = createApp({
+      now: () => new Date((song.estimatedStartUtc + 10) * 1000),
+    });
+    const player = await createTestPlayer(app, "Validator");
+
+    const badPayloads: unknown[] = [
+      {},
+      null,
+      { playerId: "", songRank: 2000, answer: "test" },
+      { playerId: player.id, songRank: 0, answer: "test" },
+      { playerId: player.id, songRank: 2000.5, answer: "test" },
+      { playerId: player.id, songRank: 2000, answer: "   " },
+      { playerId: player.id, songRank: 2000, answer: "ok", isDemo: "yes" },
+    ];
+
+    for (const payload of badPayloads) {
+      const res = await app.request(
+        "/api/answers",
+        postJson(payload),
+        env,
+        createExecutionContext(),
+      );
+      expect(res.status).toBe(400);
+    }
+
+    const malformedRes = await app.request(
+      "/api/answers",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{bad-json",
+      },
+      env,
+      createExecutionContext(),
+    );
+    expect(malformedRes.status).toBe(400);
+
+    const missingPlayerRes = await app.request(
+      "/api/answers",
+      postJson({
+        playerId: "00000000-0000-4000-8000-000000000000",
+        songRank: 2000,
+        answer: "Saxophone",
+      }),
+      env,
+      createExecutionContext(),
+    );
+    expect(missingPlayerRes.status).toBe(404);
+
+    const missingSongRes = await app.request(
+      "/api/answers",
+      postJson({
+        playerId: player.id,
+        songRank: 9999,
+        answer: "Saxophone",
+      }),
+      env,
+      createExecutionContext(),
+    );
+    expect(missingSongRes.status).toBe(404);
+  });
+
+  it("rejects oversized answer (>300 chars) and oversized playerId (>64 chars) with 400", async () => {
+    const song = songByRank(2000);
+    const app = createApp({
+      now: () => new Date((song.estimatedStartUtc + 10) * 1000),
+    });
+    const player = await createTestPlayer(app, "Bounds");
+
+    const longAnswerRes = await app.request(
+      "/api/answers",
+      postJson({
+        playerId: player.id,
+        songRank: 2000,
+        answer: "a".repeat(301),
+      }),
+      env,
+      createExecutionContext(),
+    );
+    expect(longAnswerRes.status).toBe(400);
+
+    const longPlayerIdRes = await app.request(
+      "/api/answers",
+      postJson({
+        playerId: "p".repeat(65),
+        songRank: 2000,
+        answer: "Saxophone",
+      }),
+      env,
+      createExecutionContext(),
+    );
+    expect(longPlayerIdRes.status).toBe(400);
+  });
+
+  it("accepts a live submission when fresh live_cache matches the song even if outside the schedule window", async () => {
+    const song2000 = songByRank(2000);
+    const song1995 = songByRank(1995);
+    // Current time is >60s away from #1995's schedule window
+    const nowSec = song2000.estimatedStartUtc + 10;
+    expect(Math.abs(nowSec - song1995.estimatedStartUtc)).toBeGreaterThan(60);
+
+    const app = createApp({
+      now: () => new Date(nowSec * 1000),
+    });
+    const player = await createTestPlayer(app, "LiveDrift");
+
+    // Seed fresh live_cache matching #1995 (within LIVE_CACHE_TTL_SEC + ANSWER_GRACE_PERIOD_SEC = 30s)
+    await env.DB.prepare(
+      `INSERT OR REPLACE INTO live_cache (id, fetched_at, raw_artist, raw_title, matched_rank, status)
+       VALUES (1, ?1, ?2, ?3, ?4, 'matched')`,
+    )
+      .bind(nowSec - 10, song1995.artist, song1995.title, 1995)
+      .run();
+
+    const acceptedRes = await app.request(
+      "/api/answers",
+      postJson({
+        playerId: player.id,
+        songRank: 1995,
+        answer: "Two days",
+      }),
+      env,
+      createExecutionContext(),
+    );
+    expect(acceptedRes.status).toBe(201);
+    const acceptedBody = (await acceptedRes.json()) as SubmitAnswerResponse;
+    expect(acceptedBody.isCorrect).toBe(true);
+    expect(acceptedBody.pointsAwarded).toBe(1);
+
+    // Stale live_cache (>30s old) must NOT bypass schedule window check
+    const stalePlayer = await createTestPlayer(app, "StaleDrift");
+    await env.DB.prepare(
+      `INSERT OR REPLACE INTO live_cache (id, fetched_at, raw_artist, raw_title, matched_rank, status)
+       VALUES (1, ?1, ?2, ?3, ?4, 'matched')`,
+    )
+      .bind(nowSec - 31, song1995.artist, song1995.title, 1995)
+      .run();
+
+    const rejectedRes = await app.request(
+      "/api/answers",
+      postJson({
+        playerId: stalePlayer.id,
+        songRank: 1995,
+        answer: "Two days",
+      }),
+      env,
+      createExecutionContext(),
+    );
+    expect(rejectedRes.status).toBe(409);
+  });
+
+  it("supports isDemo submissions outside active windows and keeps demo totals isolated from live totals", async () => {
+    const song2000 = songByRank(2000); // Medium (2 pts)
+    const app = createApp({
+      now: () => new Date((song2000.estimatedStartUtc + 10) * 1000),
+    });
+    const player = await createTestPlayer(app, "DemoTester");
+
+    // Submit demo answer for #1 Queen (far in the future) -> allowed
+    const demoRes = await app.request(
+      "/api/answers",
+      postJson({
+        playerId: player.id,
+        songRank: 1,
+        answer: "A Night at the Opera",
+        isDemo: true,
+      }),
+      env,
+      createExecutionContext(),
+    );
+    expect(demoRes.status).toBe(201);
+    const demoBody = (await demoRes.json()) as SubmitAnswerResponse;
+    expect(demoBody.isCorrect).toBe(true);
+    expect(demoBody.pointsAwarded).toBe(1);
+    expect(demoBody.playerTotals.totalPoints).toBe(1);
+    expect(demoBody.playerTotals.easyCount).toBe(1);
+
+    // Live submission for #2000 should NOT include demo points
+    const liveRes = await app.request(
+      "/api/answers",
+      postJson({
+        playerId: player.id,
+        songRank: 2000,
+        answer: "Saxophone (played by Curtis Amy)",
+      }),
+      env,
+      createExecutionContext(),
+    );
+    expect(liveRes.status).toBe(201);
+    const liveBody = (await liveRes.json()) as SubmitAnswerResponse;
+    expect(liveBody.pointsAwarded).toBe(2);
+    expect(liveBody.playerTotals.totalPoints).toBe(2);
+    expect(liveBody.playerTotals.mediumCount).toBe(1);
+    expect(liveBody.playerTotals.easyCount).toBe(0);
+
+    // Demo attempt for #2000 does NOT conflict with live attempt for #2000
+    const demoSameRankRes = await app.request(
+      "/api/answers",
+      postJson({
+        playerId: player.id,
+        songRank: 2000,
+        answer: "Saxophone (played by Curtis Amy)",
+        isDemo: true,
+      }),
+      env,
+      createExecutionContext(),
+    );
+    expect(demoSameRankRes.status).toBe(201);
+    const demoSameRankBody = (await demoSameRankRes.json()) as SubmitAnswerResponse;
+    expect(demoSameRankBody.playerTotals.totalPoints).toBe(3);
+  });
+
+  it("grades real 2026 CSV trivia samples end-to-end through POST /api/answers", async () => {
+    const app = createApp({
+      now: () => new Date(songByRank(2000).estimatedStartUtc * 1000),
+    });
+
+    const cases: Array<{
+      songRank: number;
+      submitted: string;
+      expectedCorrect: boolean;
+      expectedMethod: SubmitAnswerResponse["matchMethod"];
+    }> = [
+      // Parenthetical extraction (medium, 2 pts)
+      {
+        songRank: 2000,
+        submitted: "saxophone",
+        expectedCorrect: true,
+        expectedMethod: "variant",
+      },
+      {
+        songRank: 2000,
+        submitted: "Curtis Amy",
+        expectedCorrect: true,
+        expectedMethod: "variant",
+      },
+      {
+        songRank: 2000,
+        submitted: "Guitar",
+        expectedCorrect: false,
+        expectedMethod: "none",
+      },
+      // Parenthetical + fuzzy typo (easy, 1 pt)
+      {
+        songRank: 1999,
+        submitted: "Red Square",
+        expectedCorrect: true,
+        expectedMethod: "variant",
+      },
+      {
+        songRank: 1999,
+        submitted: "Mosocw",
+        expectedCorrect: true,
+        expectedMethod: "fuzzy",
+      },
+      {
+        songRank: 1999,
+        submitted: "m",
+        expectedCorrect: false,
+        expectedMethod: "none",
+      },
+      // Leading article stripping (hard, 3 pts)
+      {
+        songRank: 1996,
+        submitted: "Netherlands",
+        expectedCorrect: true,
+        expectedMethod: "exact",
+      },
+      {
+        songRank: 1996,
+        submitted: "Belgium",
+        expectedCorrect: false,
+        expectedMethod: "none",
+      },
+      // Number-word equivalents (easy, 1 pt)
+      {
+        songRank: 1995,
+        submitted: "2 days",
+        expectedCorrect: true,
+        expectedMethod: "exact",
+      },
+      {
+        songRank: 1995,
+        submitted: "2",
+        expectedCorrect: true,
+        expectedMethod: "variant",
+      },
+      {
+        songRank: 1995,
+        submitted: "two",
+        expectedCorrect: true,
+        expectedMethod: "variant",
+      },
+      {
+        songRank: 1995,
+        submitted: "days",
+        expectedCorrect: false,
+        expectedMethod: "none",
+      },
+      {
+        songRank: 1995,
+        submitted: "3",
+        expectedCorrect: false,
+        expectedMethod: "none",
+      },
+      // Multi-part parenthetical (medium, 2 pts)
+      {
+        songRank: 1994,
+        submitted: "Oscar",
+        expectedCorrect: true,
+        expectedMethod: "variant",
+      },
+      {
+        songRank: 1994,
+        submitted: "Academy Award",
+        expectedCorrect: true,
+        expectedMethod: "variant",
+      },
+      {
+        songRank: 1994,
+        submitted: "Grammy",
+        expectedCorrect: false,
+        expectedMethod: "none",
+      },
+      // Slash-delimited variants (easy, 1 pt)
+      {
+        songRank: 1993,
+        submitted: "school shooting",
+        expectedCorrect: true,
+        expectedMethod: "variant",
+      },
+      // Partial surname match (hard, 3 pts) & reject wrong full name
+      {
+        songRank: 1992,
+        submitted: "Pugh",
+        expectedCorrect: true,
+        expectedMethod: "partial",
+      },
+      {
+        songRank: 1992,
+        submitted: "John Pugh",
+        expectedCorrect: false,
+        expectedMethod: "none",
+      },
+      // Diacritics stripping
+      {
+        songRank: 1965,
+        submitted: "Edith Piaf",
+        expectedCorrect: true,
+        expectedMethod: "exact",
+      },
+      {
+        songRank: 1834,
+        submitted: "Beyonce",
+        expectedCorrect: true,
+        expectedMethod: "exact",
+      },
+      {
+        songRank: 1810,
+        submitted: "Husker Du",
+        expectedCorrect: true,
+        expectedMethod: "exact",
+      },
+      // Number + unit on Hard (3 pts)
+      {
+        songRank: 1615,
+        submitted: "3",
+        expectedCorrect: true,
+        expectedMethod: "variant",
+      },
+      {
+        songRank: 1615,
+        submitted: "tracks",
+        expectedCorrect: false,
+        expectedMethod: "none",
+      },
+      // Punctuation / ampersand normalization
+      {
+        songRank: 4,
+        submitted: "X and Y",
+        expectedCorrect: true,
+        expectedMethod: "exact",
+      },
+      // Leading article "A "
+      {
+        songRank: 1,
+        submitted: "Night at the Opera",
+        expectedCorrect: true,
+        expectedMethod: "exact",
+      },
+      {
+        songRank: 1,
+        submitted: "A Day at the Races",
+        expectedCorrect: false,
+        expectedMethod: "none",
+      },
+    ];
+
+    for (let i = 0; i < cases.length; i += 1) {
+      const tc = cases[i]!;
+      const player = await createTestPlayer(app, `Grader-${i}`);
+      const res = await app.request(
+        "/api/answers",
+        postJson({
+          playerId: player.id,
+          songRank: tc.songRank,
+          answer: tc.submitted,
+          isDemo: true,
+        }),
+        env,
+        createExecutionContext(),
+      );
+      expect(res.status).toBe(201);
+      const body = (await res.json()) as SubmitAnswerResponse;
+      expect(
+        {
+          songRank: tc.songRank,
+          submitted: tc.submitted,
+          isCorrect: body.isCorrect,
+          matchMethod: body.matchMethod,
+        },
+        `Case #${i}: rank=${tc.songRank} submitted="${tc.submitted}"`,
+      ).toEqual({
+        songRank: tc.songRank,
+        submitted: tc.submitted,
+        isCorrect: tc.expectedCorrect,
+        matchMethod: tc.expectedMethod,
+      });
+
+      const song = songByRank(tc.songRank);
+      expect(body.pointsAwarded).toBe(tc.expectedCorrect ? song.points : 0);
+    }
+  });
+});
+
+describe("gradeAnswer edge cases (2026 CSV)", () => {
+  const cases: Array<{
+    official: string;
+    submitted: string;
+    isCorrect: boolean;
+    matchMethod: SubmitAnswerResponse["matchMethod"];
+  }> = [
+    // Explicit diacritic folding beyond NFD
+    { official: "BLØF", submitted: "BLOF", isCorrect: true, matchMethod: "exact" },
+    { official: "Straße", submitted: "strasse", isCorrect: true, matchMethod: "exact" },
+    { official: "Communiqué", submitted: "Communique", isCorrect: true, matchMethod: "exact" },
+    { official: "Frédérik Mey", submitted: "Frederik Mey", isCorrect: true, matchMethod: "exact" },
+    // Complex parentheticals + slash alternatives
+    {
+      official: "The British Army (Life Guards / Household Cavalry)",
+      submitted: "British Army",
+      isCorrect: true,
+      matchMethod: "variant",
+    },
+    {
+      official: "The British Army (Life Guards / Household Cavalry)",
+      submitted: "Army",
+      isCorrect: true,
+      matchMethod: "partial",
+    },
+    {
+      official: "The British Army (Life Guards / Household Cavalry)",
+      submitted: "Life Guards",
+      isCorrect: true,
+      matchMethod: "variant",
+    },
+    {
+      official: "The British Army (Life Guards / Household Cavalry)",
+      submitted: "Royal Navy",
+      isCorrect: false,
+      matchMethod: "none",
+    },
+    {
+      official: "Elvis Presley (or Brenda Lee / Gwen McCrae)",
+      submitted: "Brenda Lee",
+      isCorrect: true,
+      matchMethod: "variant",
+    },
+    {
+      official: "Elvis Presley (or Brenda Lee / Gwen McCrae)",
+      submitted: "Presley",
+      isCorrect: true,
+      matchMethod: "partial",
+    },
+    {
+      official: "North Brabant ('s-Hertogenbosch)",
+      submitted: "s-Hertogenbosch",
+      isCorrect: true,
+      matchMethod: "variant",
+    },
+    {
+      official: "The Hague (Den Haag)",
+      submitted: "Den Haag",
+      isCorrect: true,
+      matchMethod: "variant",
+    },
+    {
+      official: "Human / Person",
+      submitted: "Person",
+      isCorrect: true,
+      matchMethod: "variant",
+    },
+    {
+      official: 'A car (inspired by a race car named "Panama Express")',
+      submitted: "car",
+      isCorrect: true,
+      matchMethod: "variant",
+    },
+    {
+      official: 'A car (inspired by a race car named "Panama Express")',
+      submitted: "Panama Express",
+      isCorrect: true,
+      matchMethod: "variant",
+    },
+    {
+      official: 'A car (inspired by a race car named "Panama Express")',
+      submitted: "country",
+      isCorrect: false,
+      matchMethod: "none",
+    },
+    {
+      official: "Competitive runner (track and field / steeplechase athlete)",
+      submitted: "runner",
+      isCorrect: true,
+      matchMethod: "partial",
+    },
+    {
+      official: '"Ritmo de la Noche" (by The Sacados / Mystic)',
+      submitted: "Ritmo de la Noche",
+      isCorrect: true,
+      matchMethod: "variant",
+    },
+    // Number words + units + ampersands
+    {
+      official: "One Direction",
+      submitted: "1 Direction",
+      isCorrect: true,
+      matchMethod: "exact",
+    },
+    {
+      official: "Five Grammys",
+      submitted: "5",
+      isCorrect: true,
+      matchMethod: "variant",
+    },
+    {
+      official: "Five Grammys",
+      submitted: "grammys",
+      isCorrect: false,
+      matchMethod: "none",
+    },
+    {
+      official: "Pressure Makes Diamonds 1 & 2",
+      submitted: "pressure makes diamonds 1 and 2",
+      isCorrect: true,
+      matchMethod: "exact",
+    },
+    // First-name & surname partials & wrong answers
+    { official: "Florence Pugh", submitted: "Florence", isCorrect: true, matchMethod: "partial" },
+    { official: "Marvin Gaye", submitted: "Gaye", isCorrect: true, matchMethod: "partial" },
+    { official: "Marvin Gaye", submitted: "Marvin", isCorrect: true, matchMethod: "partial" },
+    { official: "David Bowie", submitted: "Bowie", isCorrect: true, matchMethod: "partial" },
+    { official: "Carole King", submitted: "King", isCorrect: true, matchMethod: "partial" },
+    { official: "Carole King", submitted: "Carole", isCorrect: true, matchMethod: "partial" },
+    { official: "Carole King", submitted: "Beatles", isCorrect: false, matchMethod: "none" },
+    // Generic words must NOT partial-match
+    { official: "Best Song Ever", submitted: "best", isCorrect: false, matchMethod: "none" },
+    { official: "Played Live Band", submitted: "played", isCorrect: false, matchMethod: "none" },
+    { official: "Rock Band", submitted: "band", isCorrect: false, matchMethod: "none" },
+    { official: "Young Woman", submitted: "woman", isCorrect: false, matchMethod: "none" },
+    { official: "Two Days", submitted: "days", isCorrect: false, matchMethod: "none" },
+    // Phonetic ph <-> f matching in fuzzy step
+    {
+      official: "Saxophone (played by Curtis Amy)",
+      submitted: "Saxofone",
+      isCorrect: true,
+      matchMethod: "fuzzy",
+    },
+    {
+      official: "Saxophone (played by Curtis Amy)",
+      submitted: "saxofon",
+      isCorrect: true,
+      matchMethod: "fuzzy",
+    },
+    {
+      official: "Saxophone (played by Curtis Amy)",
+      submitted: "Trumpet",
+      isCorrect: false,
+      matchMethod: "none",
+    },
+    {
+      official: "Saxophone (played by Curtis Amy)",
+      submitted: "Piano",
+      isCorrect: false,
+      matchMethod: "none",
+    },
+    // Oversized strings fail safely instead of crashing
+    { official: "Moscow", submitted: "x".repeat(400), isCorrect: false, matchMethod: "none" },
+    // Short garbage rejected
+    { official: "Moscow (Red Square)", submitted: "a", isCorrect: false, matchMethod: "none" },
+    { official: "X&Y", submitted: "x", isCorrect: false, matchMethod: "none" },
+  ];
+
+  it("handles real CSV formatting quirks without false positives", () => {
+    for (const tc of cases) {
+      expect(
+        { official: tc.official, submitted: tc.submitted, ...gradeAnswer(tc.submitted, tc.official) },
+        `"${tc.submitted}" vs "${tc.official}"`,
+      ).toEqual({
+        official: tc.official,
+        submitted: tc.submitted,
+        isCorrect: tc.isCorrect,
+        matchMethod: tc.matchMethod,
+      });
+    }
+  });
+});
