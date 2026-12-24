@@ -4,11 +4,14 @@ import { env } from "cloudflare:workers";
 import { buildSchedule } from "../src/shared/schedule-builder.ts";
 import type {
   CurrentSongResponse,
+  LeaderboardResponse,
   PlayerResponse,
   RawCsvSong,
   SubmitAnswerResponse,
 } from "../src/shared/types.ts";
 import { createApp } from "../src/worker/app.ts";
+import type { AiJudgeBinding } from "../src/worker/services/ai-judge.ts";
+import type { AppBindings } from "../src/worker/types.ts";
 import { gradeAnswer } from "../src/worker/services/grader.ts";
 import { applyTestMigrations, seedSongs } from "./helpers/test-db.ts";
 
@@ -269,6 +272,7 @@ describe("POST /api/answers & 1-attempt reveal", () => {
     expect(submitted).toEqual({
       isCorrect: true,
       pointsAwarded: 2,
+      speedBonus: false,
       officialAnswer: "Saxophone (played by Curtis Amy)",
       matchMethod: "exact",
       submittedAt: song.estimatedStartUtc + 30,
@@ -299,6 +303,7 @@ describe("POST /api/answers & 1-attempt reveal", () => {
       submittedText: "Saxophone (played by Curtis Amy)",
       isCorrect: true,
       pointsAwarded: 2,
+      speedBonus: false,
       matchMethod: "exact",
       submittedAt: song.estimatedStartUtc + 30,
     });
@@ -351,6 +356,10 @@ describe("POST /api/answers & 1-attempt reveal", () => {
       createExecutionContext(),
     );
     expect(submitRes.status).toBe(201);
+    const submitBody = (await submitRes.json()) as SubmitAnswerResponse;
+    expect(submitBody.isCorrect).toBe(true);
+    expect(submitBody.speedBonus).toBe(true);
+    expect(submitBody.pointsAwarded).toBe(4);
 
     const afterRes = await app.request(
       `/api/current?playerId=${player.id}`,
@@ -362,6 +371,8 @@ describe("POST /api/answers & 1-attempt reveal", () => {
     const afterBody = (await afterRes.json()) as CurrentSongResponse;
     expect(afterBody.source).toBe("live");
     expect(afterBody.attempt?.isCorrect).toBe(true);
+    expect(afterBody.attempt?.speedBonus).toBe(true);
+    expect(afterBody.attempt?.pointsAwarded).toBe(4);
     expect(afterBody.attempt?.matchMethod).toBe("variant");
     expect(afterBody.song?.officialAnswer).toBe(
       "Saxophone (played by Curtis Amy)",
@@ -938,6 +949,284 @@ describe("POST /api/answers & 1-attempt reveal", () => {
       const song = songByRank(tc.songRank);
       expect(body.pointsAwarded).toBe(tc.expectedCorrect ? song.points : 0);
     }
+  });
+});
+
+describe("Live-mode 15-second speed bonus", () => {
+  beforeEach(async () => {
+    await applyTestMigrations(env.DB);
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM question_views"),
+      env.DB.prepare("DELETE FROM answers"),
+      env.DB.prepare("DELETE FROM players"),
+      env.DB.prepare("DELETE FROM live_cache"),
+      env.DB.prepare("DELETE FROM song_translations"),
+      env.DB.prepare("DELETE FROM songs"),
+    ]);
+    await seedSongs(SCHEDULED_SONGS, env.DB);
+  });
+
+  function noLiveFeedFetch(): typeof fetch {
+    return async () =>
+      new Response(JSON.stringify({ data: [] }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+  }
+
+  it("awards 2x points at 0s and 15s inclusive boundaries across Easy(2)/Medium(4)/Hard(6) and reverts to base points at 16s", async () => {
+    const easy = songByRank(1999); // Easy = 1 -> 2
+    const medium = songByRank(2000); // Medium = 2 -> 4
+    const hard = songByRank(1996); // Hard = 3 -> 6
+
+    const cases = [
+      { name: "EasyAt0s", song: easy, answer: "Moscow (Red Square)", elapsed: 0, expectBonus: true, expectPts: 2 },
+      { name: "EasyAt15s", song: easy, answer: "Moscow (Red Square)", elapsed: 15, expectBonus: true, expectPts: 2 },
+      { name: "EasyAt16s", song: easy, answer: "Moscow (Red Square)", elapsed: 16, expectBonus: false, expectPts: 1 },
+      { name: "MediumAt0s", song: medium, answer: "Saxophone", elapsed: 0, expectBonus: true, expectPts: 4 },
+      { name: "MediumAt15s", song: medium, answer: "Saxophone", elapsed: 15, expectBonus: true, expectPts: 4 },
+      { name: "MediumAt16s", song: medium, answer: "Saxophone", elapsed: 16, expectBonus: false, expectPts: 2 },
+      { name: "HardAt0s", song: hard, answer: "The Netherlands", elapsed: 0, expectBonus: true, expectPts: 6 },
+      { name: "HardAt15s", song: hard, answer: "The Netherlands", elapsed: 15, expectBonus: true, expectPts: 6 },
+      { name: "HardAt16s", song: hard, answer: "The Netherlands", elapsed: 16, expectBonus: false, expectPts: 3 },
+    ];
+
+    for (const tc of cases) {
+      let nowSec = tc.song.estimatedStartUtc + 5;
+      const app = createApp({
+        now: () => new Date(nowSec * 1000),
+        fetchLiveFeed: noLiveFeedFetch(),
+      });
+      const player = await createTestPlayer(app, tc.name);
+
+      const viewRes = await app.request(
+        `/api/current?playerId=${player.id}`,
+        undefined,
+        env,
+        createExecutionContext(),
+      );
+      expect(viewRes.status, tc.name).toBe(200);
+      const viewBody = (await viewRes.json()) as CurrentSongResponse;
+      expect(viewBody.questionShownAt, tc.name).toBe(nowSec);
+
+      nowSec += tc.elapsed;
+      const submitRes = await app.request(
+        "/api/answers",
+        postJson({
+          playerId: player.id,
+          songRank: tc.song.rank,
+          answer: tc.answer,
+        }),
+        env,
+        createExecutionContext(),
+      );
+      expect(submitRes.status, tc.name).toBe(201);
+      const submitBody = (await submitRes.json()) as SubmitAnswerResponse;
+      expect(submitBody.isCorrect, tc.name).toBe(true);
+      expect(submitBody.speedBonus, tc.name).toBe(tc.expectBonus);
+      expect(submitBody.pointsAwarded, tc.name).toBe(tc.expectPts);
+      expect(submitBody.playerTotals.totalPoints, tc.name).toBe(tc.expectPts);
+
+      // Verify reload persistence on GET /api/current
+      const reloadRes = await app.request(
+        `/api/current?playerId=${player.id}&at=${nowSec + 5}`,
+        undefined,
+        env,
+        createExecutionContext(),
+      );
+      const reloadBody = (await reloadRes.json()) as CurrentSongResponse;
+      expect(reloadBody.attempt?.speedBonus, tc.name).toBe(tc.expectBonus);
+      expect(reloadBody.attempt?.pointsAwarded, tc.name).toBe(tc.expectPts);
+    }
+  });
+
+  it("does not award speed bonus for wrong answers within 15s, missing views, or demo submissions", async () => {
+    const medium = songByRank(2000);
+    const nowSec = medium.estimatedStartUtc + 5;
+    const app = createApp({
+      now: () => new Date(nowSec * 1000),
+      fetchLiveFeed: noLiveFeedFetch(),
+    });
+
+    // Wrong answer within 15s
+    const wrongPlayer = await createTestPlayer(app, "WrongFast");
+    await app.request(
+      `/api/current?playerId=${wrongPlayer.id}`,
+      undefined,
+      env,
+      createExecutionContext(),
+    );
+    const wrongRes = await app.request(
+      "/api/answers",
+      postJson({
+        playerId: wrongPlayer.id,
+        songRank: medium.rank,
+        answer: "Drums",
+      }),
+      env,
+      createExecutionContext(),
+    );
+    const wrongBody = (await wrongRes.json()) as SubmitAnswerResponse;
+    expect(wrongBody.isCorrect).toBe(false);
+    expect(wrongBody.speedBonus).toBe(false);
+    expect(wrongBody.pointsAwarded).toBe(0);
+
+    // Missing view (no prior live/schedule poll without ?at=)
+    const noViewPlayer = await createTestPlayer(app, "NoView");
+    const noViewRes = await app.request(
+      "/api/answers",
+      postJson({
+        playerId: noViewPlayer.id,
+        songRank: medium.rank,
+        answer: "Saxophone",
+      }),
+      env,
+      createExecutionContext(),
+    );
+    const noViewBody = (await noViewRes.json()) as SubmitAnswerResponse;
+    expect(noViewBody.isCorrect).toBe(true);
+    expect(noViewBody.speedBonus).toBe(false);
+    expect(noViewBody.pointsAwarded).toBe(2);
+
+    // Demo submission never gets speed bonus even if live view exists
+    const demoPlayer = await createTestPlayer(app, "DemoNoBonus");
+    const liveViewRes = await app.request(
+      `/api/current?playerId=${demoPlayer.id}`,
+      undefined,
+      env,
+      createExecutionContext(),
+    );
+    expect(((await liveViewRes.json()) as CurrentSongResponse).questionShownAt).toBe(nowSec);
+    const demoSubmitRes = await app.request(
+      "/api/answers",
+      postJson({
+        playerId: demoPlayer.id,
+        songRank: medium.rank,
+        answer: "Saxophone",
+        isDemo: true,
+      }),
+      env,
+      createExecutionContext(),
+    );
+    const demoSubmitBody = (await demoSubmitRes.json()) as SubmitAnswerResponse;
+    expect(demoSubmitBody.isCorrect).toBe(true);
+    expect(demoSubmitBody.speedBonus).toBe(false);
+    expect(demoSubmitBody.pointsAwarded).toBe(2);
+  });
+
+  it("awards 2x speed bonus for Dutch translation matches and Workers AI judge matches within 15s, and rolls totals into leaderboard without inflating E/M/H counts", async () => {
+    const easy = songByRank(1999); // Easy = 1 -> 2
+    const hard = songByRank(1996); // Hard = 3 -> 6
+
+    // Seed Dutch translation for #1999
+    await env.DB.prepare(
+      `INSERT OR REPLACE INTO song_translations (song_rank, lang, question, answer, translated_at)
+       VALUES (?1, 'nl', ?2, ?3, 0)`,
+    )
+      .bind(
+        1999,
+        "In welke Russische stad speelt het verhaal van Nathalie zich af?",
+        "Moskou",
+      )
+      .run();
+
+    let nowSec = easy.estimatedStartUtc + 2;
+    const ai: AiJudgeBinding = {
+      run: async () => ({ response: '{"correct": true}' }),
+    };
+    const bindings: AppBindings = {
+      DB: env.DB,
+      ASSETS: env.ASSETS,
+      NPO_LIVE_FEED_URL: env.NPO_LIVE_FEED_URL,
+      AI: ai,
+    };
+
+    const app = createApp({
+      now: () => new Date(nowSec * 1000),
+      fetchLiveFeed: noLiveFeedFetch(),
+    });
+    const player = await createTestPlayer(app, "PolyglotFast");
+
+    // 1. Poll #1999 (Easy) and answer in Dutch within 10s -> 2 pts
+    await app.request(
+      `/api/current?playerId=${player.id}&lang=nl`,
+      undefined,
+      bindings,
+      createExecutionContext(),
+    );
+    nowSec += 10;
+    const nlRes = await app.request(
+      "/api/answers",
+      postJson({
+        playerId: player.id,
+        songRank: 1999,
+        answer: "Moskou",
+        lang: "nl",
+      }),
+      bindings,
+      createExecutionContext(),
+    );
+    expect(nlRes.status).toBe(201);
+    const nlBody = (await nlRes.json()) as SubmitAnswerResponse;
+    expect(nlBody.isCorrect).toBe(true);
+    expect(nlBody.speedBonus).toBe(true);
+    expect(nlBody.pointsAwarded).toBe(2);
+    expect(nlBody.officialAnswer).toBe("Moskou");
+
+    // 2. Poll #1996 (Hard) and answer via AI judge within 5s -> 6 pts
+    nowSec = hard.estimatedStartUtc + 3;
+    await app.request(
+      `/api/current?playerId=${player.id}`,
+      undefined,
+      bindings,
+      createExecutionContext(),
+    );
+    nowSec += 5;
+    const aiRes = await app.request(
+      "/api/answers",
+      postJson({
+        playerId: player.id,
+        songRank: 1996,
+        answer: "They come from Holland in Europe",
+      }),
+      bindings,
+      createExecutionContext(),
+    );
+    expect(aiRes.status).toBe(201);
+    const aiBody = (await aiRes.json()) as SubmitAnswerResponse;
+    expect(aiBody.isCorrect).toBe(true);
+    expect(aiBody.matchMethod).toBe("ai");
+    expect(aiBody.speedBonus).toBe(true);
+    expect(aiBody.pointsAwarded).toBe(6);
+
+    // Total points = 2 + 6 = 8, while E=1, M=0, H=1, correctCount=2, answeredCount=2
+    expect(aiBody.playerTotals).toEqual({
+      totalPoints: 8,
+      correctCount: 2,
+      answeredCount: 2,
+      easyCount: 1,
+      mediumCount: 0,
+      hardCount: 1,
+      lastCorrectAt: nowSec,
+    });
+
+    const lbRes = await app.request(
+      `/api/leaderboard?playerId=${player.id}`,
+      undefined,
+      bindings,
+      createExecutionContext(),
+    );
+    expect(lbRes.status).toBe(200);
+    const lbBody = (await lbRes.json()) as LeaderboardResponse;
+    const entry = lbBody.players.find((p) => p.playerId === player.id);
+    expect(entry).toMatchObject({
+      totalPoints: 8,
+      correctCount: 2,
+      answeredCount: 2,
+      easyCount: 1,
+      mediumCount: 0,
+      hardCount: 1,
+    });
   });
 });
 

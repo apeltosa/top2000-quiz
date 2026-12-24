@@ -2,7 +2,11 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { createExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { buildSchedule } from "../src/shared/schedule-builder.ts";
-import type { CurrentSongResponse, RawCsvSong } from "../src/shared/types.ts";
+import type {
+  CurrentSongResponse,
+  PlayerResponse,
+  RawCsvSong,
+} from "../src/shared/types.ts";
 import { createApp } from "../src/worker/app.ts";
 import {
   applyTestMigrations,
@@ -57,6 +61,13 @@ const SAMPLE_SONGS: RawCsvSong[] = [
 describe("GET /api/current", () => {
   beforeEach(async () => {
     await applyTestMigrations(env.DB);
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM question_views"),
+      env.DB.prepare("DELETE FROM answers"),
+      env.DB.prepare("DELETE FROM players"),
+      env.DB.prepare("DELETE FROM live_cache"),
+      env.DB.prepare("DELETE FROM songs"),
+    ]);
   });
 
   it("returns pre_broadcast with upcoming #2000 before broadcast start", async () => {
@@ -206,5 +217,230 @@ describe("GET /api/current", () => {
     expect(body.song?.officialAnswer).toBeUndefined();
     expect(JSON.stringify(body)).not.toContain("A Night at the Opera");
     expect(body.upcomingSong).toBeNull();
+  });
+
+  it("records questionShownAt idempotently for live and schedule playing songs when playerId is valid and no explicit at is provided", async () => {
+    const scheduled = buildSchedule(SAMPLE_SONGS);
+    await seedSongs(scheduled, env.DB);
+    const song2000 = scheduled.find((s) => s.rank === 2000)!;
+    const song1999 = scheduled.find((s) => s.rank === 1999)!;
+
+    let currentSec = song2000.estimatedStartUtc + 10;
+    const scheduleApp = createApp({
+      now: () => new Date(currentSec * 1000),
+      fetchLiveFeed: async () =>
+        new Response(JSON.stringify({ data: [] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+    });
+
+    const playerRes = await scheduleApp.request(
+      "/api/players",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ displayName: "Speedy" }),
+      },
+      env,
+      createExecutionContext(),
+    );
+    expect(playerRes.status).toBe(201);
+    const player = (await playerRes.json()) as PlayerResponse;
+
+    // First poll in schedule mode records first_shown_at
+    const firstScheduleRes = await scheduleApp.request(
+      `/api/current?playerId=${player.id}`,
+      undefined,
+      env,
+      createExecutionContext(),
+    );
+    expect(firstScheduleRes.status).toBe(200);
+    const firstScheduleBody =
+      (await firstScheduleRes.json()) as CurrentSongResponse;
+    expect(firstScheduleBody.source).toBe("schedule");
+    expect(firstScheduleBody.song?.rank).toBe(2000);
+    expect(firstScheduleBody.questionShownAt).toBe(currentSec);
+
+    // Subsequent poll later keeps original questionShownAt unchanged
+    const initialShownAt = currentSec;
+    currentSec += 8;
+    const secondScheduleRes = await scheduleApp.request(
+      `/api/current?playerId=${player.id}`,
+      undefined,
+      env,
+      createExecutionContext(),
+    );
+    expect(secondScheduleRes.status).toBe(200);
+    const secondScheduleBody =
+      (await secondScheduleRes.json()) as CurrentSongResponse;
+    expect(secondScheduleBody.questionShownAt).toBe(initialShownAt);
+
+    // Live-matched song records first_shown_at and stays idempotent across polls
+    let liveSec = song1999.estimatedStartUtc + 5;
+    const liveApp = createApp({
+      now: () => new Date(liveSec * 1000),
+      fetchLiveFeed: async () =>
+        new Response(
+          JSON.stringify({
+            data: [{ artist: "Gilbert Bécaud", title: "Nathalie" }],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+    });
+
+    const firstLiveRes = await liveApp.request(
+      `/api/current?playerId=${player.id}`,
+      undefined,
+      env,
+      createExecutionContext(),
+    );
+    expect(firstLiveRes.status).toBe(200);
+    const firstLiveBody = (await firstLiveRes.json()) as CurrentSongResponse;
+    expect(firstLiveBody.source).toBe("live");
+    expect(firstLiveBody.song?.rank).toBe(1999);
+    expect(firstLiveBody.questionShownAt).toBe(liveSec);
+
+    const initialLiveShownAt = liveSec;
+    liveSec += 12;
+    const secondLiveRes = await liveApp.request(
+      `/api/current?playerId=${player.id}`,
+      undefined,
+      env,
+      createExecutionContext(),
+    );
+    expect(secondLiveRes.status).toBe(200);
+    const secondLiveBody = (await secondLiveRes.json()) as CurrentSongResponse;
+    expect(secondLiveBody.questionShownAt).toBe(initialLiveShownAt);
+  });
+
+  it("returns questionShownAt: null for unknown playerId, missing playerId, explicit at, preview mode, and non-playing states", async () => {
+    const scheduled = buildSchedule(SAMPLE_SONGS);
+    await seedSongs(scheduled, env.DB);
+    const song2000 = scheduled.find((s) => s.rank === 2000)!;
+
+    const app = createApp({
+      now: () => new Date((song2000.estimatedStartUtc + 10) * 1000),
+      fetchLiveFeed: async () =>
+        new Response(JSON.stringify({ data: [] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+    });
+
+    const playerRes = await app.request(
+      "/api/players",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ displayName: "Observer" }),
+      },
+      env,
+      createExecutionContext(),
+    );
+    const player = (await playerRes.json()) as PlayerResponse;
+
+    // Unknown playerId does not throw FK error and returns null
+    const unknownRes = await app.request(
+      "/api/current?playerId=00000000-0000-4000-8000-000000000000",
+      undefined,
+      env,
+      createExecutionContext(),
+    );
+    expect(unknownRes.status).toBe(200);
+    expect(((await unknownRes.json()) as CurrentSongResponse).questionShownAt).toBeNull();
+
+    // Missing playerId returns null
+    const missingRes = await app.request(
+      "/api/current",
+      undefined,
+      env,
+      createExecutionContext(),
+    );
+    expect(missingRes.status).toBe(200);
+    expect(((await missingRes.json()) as CurrentSongResponse).questionShownAt).toBeNull();
+
+    // Explicit ?at= returns null and does not record a view
+    const explicitAtRes = await app.request(
+      `/api/current?playerId=${player.id}&at=${song2000.estimatedStartUtc + 10}`,
+      undefined,
+      env,
+      createExecutionContext(),
+    );
+    expect(explicitAtRes.status).toBe(200);
+    expect(((await explicitAtRes.json()) as CurrentSongResponse).questionShownAt).toBeNull();
+
+    // Verify explicit ?at= did not persist a view by querying later without ?at=
+    const laterNowSec = song2000.estimatedStartUtc + 40;
+    const laterApp = createApp({
+      now: () => new Date(laterNowSec * 1000),
+      fetchLiveFeed: async () =>
+        new Response(JSON.stringify({ data: [] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+    });
+    const afterExplicitRes = await laterApp.request(
+      `/api/current?playerId=${player.id}`,
+      undefined,
+      env,
+      createExecutionContext(),
+    );
+    expect(afterExplicitRes.status).toBe(200);
+    expect(((await afterExplicitRes.json()) as CurrentSongResponse).questionShownAt).toBe(
+      laterNowSec,
+    );
+
+    // Preview mode returns null
+    const previewRes = await app.request(
+      `/api/current?demo=1&rank=2000&playerId=${player.id}`,
+      undefined,
+      env,
+      createExecutionContext(),
+    );
+    expect(previewRes.status).toBe(200);
+    expect(((await previewRes.json()) as CurrentSongResponse).questionShownAt).toBeNull();
+
+    // Non-playing states return null
+    const preApp = createApp({ now: () => new Date("2026-12-22T12:00:00Z") });
+    const preRes = await preApp.request(
+      `/api/current?playerId=${player.id}`,
+      undefined,
+      env,
+      createExecutionContext(),
+    );
+    const preBody = (await preRes.json()) as CurrentSongResponse;
+    expect(preBody.status).toBe("pre_broadcast");
+    expect(preBody.questionShownAt).toBeNull();
+
+    const intermissionEpoch = Date.UTC(2026, 11, 24, 23, 45, 0) / 1000;
+    const intermissionApp = createApp({
+      now: () => new Date(intermissionEpoch * 1000),
+      fetchLiveFeed: async () =>
+        new Response(JSON.stringify({ data: [] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+    });
+    const intermissionRes = await intermissionApp.request(
+      `/api/current?playerId=${player.id}`,
+      undefined,
+      env,
+      createExecutionContext(),
+    );
+    const intermissionBody = (await intermissionRes.json()) as CurrentSongResponse;
+    expect(intermissionBody.status).toBe("intermission");
+    expect(intermissionBody.questionShownAt).toBeNull();
+
+    const postApp = createApp({ now: () => new Date("2027-01-02T00:00:00Z") });
+    const postRes = await postApp.request(
+      `/api/current?playerId=${player.id}`,
+      undefined,
+      env,
+      createExecutionContext(),
+    );
+    const postBody = (await postRes.json()) as CurrentSongResponse;
+    expect(postBody.status).toBe("post_broadcast");
+    expect(postBody.questionShownAt).toBeNull();
   });
 });
