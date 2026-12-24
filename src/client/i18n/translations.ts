@@ -147,7 +147,7 @@ export interface Translations {
     podiumAria: string;
     listAria: string;
     youBadge: string;
-    correctCount: (correct: number, total: number) => string;
+    correctOfTotal: (correct: number, total: number) => string;
     breakdownAria: string;
     breakdownTitle: Record<Difficulty, string>;
   };
@@ -351,7 +351,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       podiumAria: "Top 3 players",
       listAria: "Full player rankings",
       youBadge: "You",
-      correctCount: (correct, total) => `${correct}/${total} correct`,
+      correctOfTotal: (correct, total) => `${correct}/${total} correct`,
       breakdownAria: "Correct answers breakdown",
       breakdownTitle: {
         Easy: "Easy correct",
@@ -498,7 +498,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       triviaQuestion: "Quizvraag",
       speedBonusCountdown: (seconds) => `2× Bonus · ${seconds}s`,
       speedBonusCountdownAria: (seconds) =>
-        `Dubbele punten snelheidsbonus actief, nog ${seconds} ${seconds === 1 ? "seconde" : "seconden"}`,
+        `Snelheidsbonus voor dubbele punten actief, nog ${seconds} ${seconds === 1 ? "seconde" : "seconden"}`,
       upNextAria: "Hierna",
       upNext: "Hierna",
     },
@@ -556,7 +556,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       podiumAria: "Top 3 spelers",
       listAria: "Volledige ranglijst",
       youBadge: "Jij",
-      correctCount: (correct, total) => `${correct}/${total} goed`,
+      correctOfTotal: (correct, total) => `${correct}/${total} goed`,
       breakdownAria: "Overzicht goede antwoorden",
       breakdownTitle: {
         Easy: "Makkelijk goed",

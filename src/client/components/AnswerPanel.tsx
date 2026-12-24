@@ -187,7 +187,7 @@ export function AnswerPanel({
       <label className="field-label" htmlFor="quiz-answer-input">
         {isSpeedBonusActive
           ? t.answer.inputLabelSpeedBonus(displayedPoints, pointsUnit)
-          : t.answer.inputLabel(points, pointsUnit)}
+          : t.answer.inputLabel(displayedPoints, pointsUnit)}
       </label>
       <div className="answer-input-row">
         <input

@@ -221,7 +221,7 @@ export function LeaderboardView({
                     {formatPointsShort(t, entry.totalPoints)}
                   </p>
                   <p className="podium-correct">
-                    {t.leaderboard.correctCount(
+                    {t.leaderboard.correctOfTotal(
                       entry.correctCount,
                       entry.answeredCount,
                     )}
@@ -268,7 +268,7 @@ export function LeaderboardView({
                       aria-label={t.leaderboard.breakdownAria}
                     >
                       <span className="leaderboard-correct-total">
-                        {t.leaderboard.correctCount(
+                        {t.leaderboard.correctOfTotal(
                           entry.correctCount,
                           entry.answeredCount,
                         )}

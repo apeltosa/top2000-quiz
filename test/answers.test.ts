@@ -1088,6 +1088,34 @@ describe("Live-mode 15-second speed bonus", () => {
     expect(noViewBody.speedBonus).toBe(false);
     expect(noViewBody.pointsAwarded).toBe(2);
 
+    // Negative elapsed time (submittedAt < first_shown_at) does not award speed bonus
+    const negPlayer = await createTestPlayer(app, "ClockSkew");
+    await app.request(
+      `/api/current?playerId=${negPlayer.id}`,
+      undefined,
+      env,
+      createExecutionContext(),
+    );
+    const skewApp = createApp({
+      now: () => new Date((nowSec - 1) * 1000),
+      fetchLiveFeed: noLiveFeedFetch(),
+    });
+    const negRes = await skewApp.request(
+      "/api/answers",
+      postJson({
+        playerId: negPlayer.id,
+        songRank: medium.rank,
+        answer: "Saxophone",
+      }),
+      env,
+      createExecutionContext(),
+    );
+    expect(negRes.status).toBe(201);
+    const negBody = (await negRes.json()) as SubmitAnswerResponse;
+    expect(negBody.isCorrect).toBe(true);
+    expect(negBody.speedBonus).toBe(false);
+    expect(negBody.pointsAwarded).toBe(2);
+
     // Demo submission never gets speed bonus even if live view exists
     const demoPlayer = await createTestPlayer(app, "DemoNoBonus");
     const liveViewRes = await app.request(
@@ -1211,7 +1239,7 @@ describe("Live-mode 15-second speed bonus", () => {
     });
 
     const lbRes = await app.request(
-      `/api/leaderboard?playerId=${player.id}`,
+      "/api/leaderboard",
       undefined,
       bindings,
       createExecutionContext(),
