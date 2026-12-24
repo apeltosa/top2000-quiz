@@ -275,6 +275,7 @@ describe("POST /api/answers & 1-attempt reveal", () => {
       playerTotals: {
         totalPoints: 2,
         correctCount: 1,
+        answeredCount: 1,
         easyCount: 0,
         mediumCount: 1,
         hardCount: 0,
@@ -444,6 +445,10 @@ describe("POST /api/answers & 1-attempt reveal", () => {
     expect(first.officialAnswer).toBe("Moscow (Red Square)");
     expect(first.playerTotals.totalPoints).toBe(0);
     expect(first.playerTotals.correctCount).toBe(0);
+    expect(first.playerTotals.answeredCount).toBe(1);
+    expect(first.playerTotals.easyCount).toBe(0);
+    expect(first.playerTotals.mediumCount).toBe(0);
+    expect(first.playerTotals.hardCount).toBe(0);
 
     // Second attempt with the right answer must be rejected
     const secondRes = await app.request(
@@ -648,9 +653,10 @@ describe("POST /api/answers & 1-attempt reveal", () => {
     expect(demoBody.isCorrect).toBe(true);
     expect(demoBody.pointsAwarded).toBe(1);
     expect(demoBody.playerTotals.totalPoints).toBe(1);
+    expect(demoBody.playerTotals.answeredCount).toBe(1);
     expect(demoBody.playerTotals.easyCount).toBe(1);
 
-    // Live submission for #2000 should NOT include demo points
+    // Live submission for #2000 should NOT include demo points or demo answeredCount
     const liveRes = await app.request(
       "/api/answers",
       postJson({
@@ -665,6 +671,7 @@ describe("POST /api/answers & 1-attempt reveal", () => {
     const liveBody = (await liveRes.json()) as SubmitAnswerResponse;
     expect(liveBody.pointsAwarded).toBe(2);
     expect(liveBody.playerTotals.totalPoints).toBe(2);
+    expect(liveBody.playerTotals.answeredCount).toBe(1);
     expect(liveBody.playerTotals.mediumCount).toBe(1);
     expect(liveBody.playerTotals.easyCount).toBe(0);
 
@@ -683,6 +690,32 @@ describe("POST /api/answers & 1-attempt reveal", () => {
     expect(demoSameRankRes.status).toBe(201);
     const demoSameRankBody = (await demoSameRankRes.json()) as SubmitAnswerResponse;
     expect(demoSameRankBody.playerTotals.totalPoints).toBe(3);
+    expect(demoSameRankBody.playerTotals.answeredCount).toBe(2);
+
+    // Wrong demo answer increments demo answeredCount without incrementing points, correctCount, or difficulty counts
+    const demoWrongRes = await app.request(
+      "/api/answers",
+      postJson({
+        playerId: player.id,
+        songRank: 4,
+        answer: "Parachutes",
+        isDemo: true,
+      }),
+      env,
+      createExecutionContext(),
+    );
+    expect(demoWrongRes.status).toBe(201);
+    const demoWrongBody = (await demoWrongRes.json()) as SubmitAnswerResponse;
+    expect(demoWrongBody.isCorrect).toBe(false);
+    expect(demoWrongBody.playerTotals).toEqual({
+      totalPoints: 3,
+      correctCount: 2,
+      answeredCount: 3,
+      easyCount: 1,
+      mediumCount: 1,
+      hardCount: 0,
+      lastCorrectAt: song2000.estimatedStartUtc + 10,
+    });
   });
 
   it("grades real 2026 CSV trivia samples end-to-end through POST /api/answers", async () => {

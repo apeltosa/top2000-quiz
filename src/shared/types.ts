@@ -120,6 +120,7 @@ export interface PlayerResponse {
 export interface PlayerTotals {
   totalPoints: number;
   correctCount: number;
+  answeredCount: number;
   easyCount: number;
   mediumCount: number;
   hardCount: number;
@@ -141,6 +142,7 @@ export interface LeaderboardEntry {
   displayName: string;
   totalPoints: number;
   correctCount: number;
+  answeredCount: number;
   easyCount: number;
   mediumCount: number;
   hardCount: number;

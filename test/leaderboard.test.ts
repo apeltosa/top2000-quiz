@@ -232,6 +232,7 @@ describe("GET /api/leaderboard", () => {
           displayName: "Alice",
           totalPoints: 4,
           correctCount: 2,
+          answeredCount: 3,
           easyCount: 1,
           mediumCount: 0,
           hardCount: 1,
@@ -243,6 +244,7 @@ describe("GET /api/leaderboard", () => {
           displayName: "Bob",
           totalPoints: 2,
           correctCount: 1,
+          answeredCount: 1,
           easyCount: 0,
           mediumCount: 1,
           hardCount: 0,
@@ -254,6 +256,7 @@ describe("GET /api/leaderboard", () => {
           displayName: "Charlie",
           totalPoints: 0,
           correctCount: 0,
+          answeredCount: 0,
           easyCount: 0,
           mediumCount: 0,
           hardCount: 0,
@@ -328,12 +331,13 @@ describe("GET /api/leaderboard", () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as LeaderboardResponse;
     expect(body.isDemo).toBe(false);
-    expect(body.players.map((p) => ({ rank: p.rank, name: p.displayName, pts: p.totalPoints, ok: p.correctCount, last: p.lastCorrectAt }))).toEqual([
+    expect(body.players.map((p) => ({ rank: p.rank, name: p.displayName, pts: p.totalPoints, ok: p.correctCount, answered: p.answeredCount, last: p.lastCorrectAt }))).toEqual([
       {
         rank: 1,
         name: threeEasy.displayName,
         pts: 3,
         ok: 3,
+        answered: 3,
         last: songByRank(1993).estimatedStartUtc + 5,
       },
       {
@@ -341,6 +345,7 @@ describe("GET /api/leaderboard", () => {
         name: hardFast.displayName,
         pts: 3,
         ok: 1,
+        answered: 2,
         last: songByRank(1996).estimatedStartUtc + 10,
       },
       {
@@ -348,6 +353,7 @@ describe("GET /api/leaderboard", () => {
         name: hardOnly.displayName,
         pts: 3,
         ok: 1,
+        answered: 1,
         last: songByRank(1996).estimatedStartUtc + 25,
       },
       {
@@ -355,6 +361,7 @@ describe("GET /api/leaderboard", () => {
         name: zeroEarly.displayName,
         pts: 0,
         ok: 0,
+        answered: 0,
         last: null,
       },
       {
@@ -362,6 +369,7 @@ describe("GET /api/leaderboard", () => {
         name: zeroLate.displayName,
         pts: 0,
         ok: 0,
+        answered: 0,
         last: null,
       },
     ]);
@@ -372,7 +380,7 @@ describe("GET /api/leaderboard", () => {
     const liveLeader = await createPlayerAt("LiveLeader", tBase);
     const demoLeader = await createPlayerAt("DemoLeader", tBase + 1);
 
-    // LiveLeader scores 2 pts in live, 0 in demo
+    // LiveLeader scores 2 pts in live, 0 in demo (plus 1 wrong answer in demo)
     await submitAnswerAt({
       playerId: liveLeader.id,
       songRank: 2000, // Medium (2)
@@ -380,14 +388,28 @@ describe("GET /api/leaderboard", () => {
       epochSec: songByRank(2000).estimatedStartUtc + 10,
       isDemo: false,
     });
+    await submitAnswerAt({
+      playerId: liveLeader.id,
+      songRank: 1999, // Easy (wrong -> 0)
+      answer: "Paris",
+      epochSec: tBase + 12,
+      isDemo: true,
+    });
 
-    // DemoLeader scores 3 pts in demo, 0 in live
+    // DemoLeader scores 3 pts in demo, 0 in live (plus 1 wrong answer in live)
     await submitAnswerAt({
       playerId: demoLeader.id,
       songRank: 1992, // Hard (3)
       answer: "Florence Pugh",
       epochSec: tBase + 10,
       isDemo: true,
+    });
+    await submitAnswerAt({
+      playerId: demoLeader.id,
+      songRank: 1999, // Easy (wrong -> 0)
+      answer: "Paris",
+      epochSec: songByRank(1999).estimatedStartUtc + 12,
+      isDemo: false,
     });
 
     const app = createApp();
@@ -401,9 +423,9 @@ describe("GET /api/leaderboard", () => {
     expect(liveRes.status).toBe(200);
     const liveBody = (await liveRes.json()) as LeaderboardResponse;
     expect(liveBody.isDemo).toBe(false);
-    expect(liveBody.players.map((p) => [p.displayName, p.totalPoints, p.mediumCount, p.hardCount])).toEqual([
-      ["LiveLeader", 2, 1, 0],
-      ["DemoLeader", 0, 0, 0],
+    expect(liveBody.players.map((p) => [p.displayName, p.totalPoints, p.correctCount, p.answeredCount, p.mediumCount, p.hardCount])).toEqual([
+      ["LiveLeader", 2, 1, 1, 1, 0],
+      ["DemoLeader", 0, 0, 1, 0, 0],
     ]);
 
     const demoRes = await app.request(
@@ -415,9 +437,9 @@ describe("GET /api/leaderboard", () => {
     expect(demoRes.status).toBe(200);
     const demoBody = (await demoRes.json()) as LeaderboardResponse;
     expect(demoBody.isDemo).toBe(true);
-    expect(demoBody.players.map((p) => [p.displayName, p.totalPoints, p.mediumCount, p.hardCount])).toEqual([
-      ["DemoLeader", 3, 0, 1],
-      ["LiveLeader", 0, 0, 0],
+    expect(demoBody.players.map((p) => [p.displayName, p.totalPoints, p.correctCount, p.answeredCount, p.mediumCount, p.hardCount])).toEqual([
+      ["DemoLeader", 3, 1, 1, 0, 1],
+      ["LiveLeader", 0, 0, 1, 0, 0],
     ]);
 
     const badRes = await app.request(
@@ -429,6 +451,64 @@ describe("GET /api/leaderboard", () => {
     expect(badRes.status).toBe(400);
     expect(await badRes.json()).toEqual({
       error: "demo query parameter must be 0 or 1",
+    });
+  });
+
+  it("counts answeredCount for wrong-only players without changing points, correctCount, or tie-break order", async () => {
+    const tBase = songByRank(2000).estimatedStartUtc;
+    const wrongOnlyEarly = await createPlayerAt("WrongOnlyEarly", tBase);
+    const zeroLater = await createPlayerAt("ZeroLater", tBase + 10);
+
+    await submitAnswerAt({
+      playerId: wrongOnlyEarly.id,
+      songRank: 2000, // Medium (wrong -> 0)
+      answer: "Trumpet",
+      epochSec: songByRank(2000).estimatedStartUtc + 5,
+    });
+    await submitAnswerAt({
+      playerId: wrongOnlyEarly.id,
+      songRank: 1999, // Easy (wrong -> 0)
+      answer: "Paris",
+      epochSec: songByRank(1999).estimatedStartUtc + 5,
+    });
+
+    const app = createApp();
+    const res = await app.request(
+      "/api/leaderboard",
+      undefined,
+      env,
+      createExecutionContext(),
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as LeaderboardResponse;
+    expect(body).toEqual({
+      isDemo: false,
+      players: [
+        {
+          rank: 1,
+          playerId: wrongOnlyEarly.id,
+          displayName: "WrongOnlyEarly",
+          totalPoints: 0,
+          correctCount: 0,
+          answeredCount: 2,
+          easyCount: 0,
+          mediumCount: 0,
+          hardCount: 0,
+          lastCorrectAt: null,
+        },
+        {
+          rank: 2,
+          playerId: zeroLater.id,
+          displayName: "ZeroLater",
+          totalPoints: 0,
+          correctCount: 0,
+          answeredCount: 0,
+          easyCount: 0,
+          mediumCount: 0,
+          hardCount: 0,
+          lastCorrectAt: null,
+        },
+      ],
     });
   });
 

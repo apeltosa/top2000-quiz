@@ -12,6 +12,7 @@ interface LeaderboardRow {
   created_at: number;
   total_points: number;
   correct_count: number;
+  answered_count: number;
   easy_count: number;
   medium_count: number;
   hard_count: number;
@@ -25,6 +26,7 @@ const LEADERBOARD_SQL = `
     p.created_at,
     COALESCE(SUM(CASE WHEN a.is_correct = 1 THEN a.points_awarded ELSE 0 END), 0) AS total_points,
     COALESCE(SUM(CASE WHEN a.is_correct = 1 THEN 1 ELSE 0 END), 0) AS correct_count,
+    COUNT(a.id) AS answered_count,
     COALESCE(SUM(CASE WHEN a.is_correct = 1 AND s.difficulty = 'Easy' THEN 1 ELSE 0 END), 0) AS easy_count,
     COALESCE(SUM(CASE WHEN a.is_correct = 1 AND s.difficulty = 'Medium' THEN 1 ELSE 0 END), 0) AS medium_count,
     COALESCE(SUM(CASE WHEN a.is_correct = 1 AND s.difficulty = 'Hard' THEN 1 ELSE 0 END), 0) AS hard_count,
@@ -65,6 +67,7 @@ export function createLeaderboardRoute() {
         displayName: row.display_name,
         totalPoints: row.total_points,
         correctCount: row.correct_count,
+        answeredCount: row.answered_count,
         easyCount: row.easy_count,
         mediumCount: row.medium_count,
         hardCount: row.hard_count,

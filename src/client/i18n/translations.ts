@@ -143,7 +143,7 @@ export interface Translations {
     podiumAria: string;
     listAria: string;
     youBadge: string;
-    correctCount: (count: number) => string;
+    correctCount: (correct: number, total: number) => string;
     breakdownAria: string;
     breakdownTitle: Record<Difficulty, string>;
   };
@@ -335,7 +335,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       podiumAria: "Top 3 players",
       listAria: "Full player rankings",
       youBadge: "You",
-      correctCount: (count) => `${count} correct`,
+      correctCount: (correct, total) => `${correct}/${total} correct`,
       breakdownAria: "Correct answers breakdown",
       breakdownTitle: {
         Easy: "Easy correct",
@@ -533,7 +533,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       podiumAria: "Top 3 spelers",
       listAria: "Volledige ranglijst",
       youBadge: "Jij",
-      correctCount: (count) => `${count} goed`,
+      correctCount: (correct, total) => `${correct}/${total} goed`,
       breakdownAria: "Overzicht goede antwoorden",
       breakdownTitle: {
         Easy: "Makkelijk goed",
