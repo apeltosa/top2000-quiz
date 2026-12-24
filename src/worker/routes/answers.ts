@@ -37,6 +37,7 @@ interface SongGradingRow {
 interface TotalsRow {
   total_points: number;
   correct_count: number;
+  answered_count: number;
   easy_count: number;
   medium_count: number;
   hard_count: number;
@@ -156,6 +157,7 @@ async function loadPlayerTotals(
       `SELECT
          COALESCE(SUM(a.points_awarded), 0) AS total_points,
          COALESCE(SUM(CASE WHEN a.is_correct = 1 THEN 1 ELSE 0 END), 0) AS correct_count,
+         COUNT(a.id) AS answered_count,
          COALESCE(SUM(CASE WHEN a.is_correct = 1 AND s.difficulty = 'Easy' THEN 1 ELSE 0 END), 0) AS easy_count,
          COALESCE(SUM(CASE WHEN a.is_correct = 1 AND s.difficulty = 'Medium' THEN 1 ELSE 0 END), 0) AS medium_count,
          COALESCE(SUM(CASE WHEN a.is_correct = 1 AND s.difficulty = 'Hard' THEN 1 ELSE 0 END), 0) AS hard_count,
@@ -170,6 +172,7 @@ async function loadPlayerTotals(
   return {
     totalPoints: row?.total_points ?? 0,
     correctCount: row?.correct_count ?? 0,
+    answeredCount: row?.answered_count ?? 0,
     easyCount: row?.easy_count ?? 0,
     mediumCount: row?.medium_count ?? 0,
     hardCount: row?.hard_count ?? 0,
