@@ -275,7 +275,7 @@ export function App() {
   );
 
   useEffect(() => {
-    if (sessionStatus === "loading") {
+    if (sessionStatus === "loading" || activeTab !== "quiz") {
       return;
     }
 
@@ -284,7 +284,9 @@ export function App() {
     }
 
     const controller = new AbortController();
-    void loadCurrent(controller.signal);
+    if (!document.hidden) {
+      void loadCurrent(controller.signal);
+    }
 
     if (isPreviewMode) {
       return () => {
@@ -293,14 +295,25 @@ export function App() {
     }
 
     const pollId = window.setInterval(() => {
+      if (document.hidden) {
+        return;
+      }
       void loadCurrent();
     }, POLL_INTERVAL_MS);
+
+    const handleVisibilityChange = () => {
+      if (!document.hidden) {
+        void loadCurrent();
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
 
     return () => {
       controller.abort();
       window.clearInterval(pollId);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
-  }, [sessionStatus, isPreviewMode, player?.id, loadCurrent]);
+  }, [sessionStatus, activeTab, isPreviewMode, player?.id, loadCurrent]);
 
   useEffect(() => {
     const tickId = window.setInterval(() => {
@@ -315,6 +328,8 @@ export function App() {
 
   useEffect(() => {
     if (
+      activeTab !== "quiz" ||
+      document.hidden ||
       isPreviewMode ||
       !data ||
       data.nextEventUtc === null ||
@@ -338,7 +353,7 @@ export function App() {
       refreshingEventRef.current = targetRefreshUtc;
       void loadCurrent();
     }
-  }, [isPreviewMode, data, nowUtcSec, loadCurrent]);
+  }, [activeTab, isPreviewMode, data, nowUtcSec, loadCurrent]);
 
   const localTz = getLocalTimeZoneName(t.common.localFallback);
   const displayError = error ?? sessionError;
