@@ -127,6 +127,7 @@ describe("Stage 2 Workers AI lenient judge fallback", () => {
       playerTotals: {
         totalPoints: 2,
         correctCount: 1,
+        answeredCount: 1,
         easyCount: 0,
         mediumCount: 1,
         hardCount: 0,
