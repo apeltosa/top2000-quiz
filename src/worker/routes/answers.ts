@@ -4,6 +4,8 @@ import {
   LIVE_CACHE_TTL_SEC,
   MAX_ANSWER_LENGTH,
   MAX_PLAYER_ID_LENGTH,
+  SPEED_BONUS_MULTIPLIER,
+  SPEED_BONUS_WINDOW_SEC,
 } from "../../shared/constants.ts";
 import { isRecord } from "../../shared/guards.ts";
 import type {
@@ -37,6 +39,7 @@ interface SongGradingRow {
 interface TotalsRow {
   total_points: number;
   correct_count: number;
+  answered_count: number;
   easy_count: number;
   medium_count: number;
   hard_count: number;
@@ -156,6 +159,7 @@ async function loadPlayerTotals(
       `SELECT
          COALESCE(SUM(a.points_awarded), 0) AS total_points,
          COALESCE(SUM(CASE WHEN a.is_correct = 1 THEN 1 ELSE 0 END), 0) AS correct_count,
+         COUNT(a.id) AS answered_count,
          COALESCE(SUM(CASE WHEN a.is_correct = 1 AND s.difficulty = 'Easy' THEN 1 ELSE 0 END), 0) AS easy_count,
          COALESCE(SUM(CASE WHEN a.is_correct = 1 AND s.difficulty = 'Medium' THEN 1 ELSE 0 END), 0) AS medium_count,
          COALESCE(SUM(CASE WHEN a.is_correct = 1 AND s.difficulty = 'Hard' THEN 1 ELSE 0 END), 0) AS hard_count,
@@ -170,6 +174,7 @@ async function loadPlayerTotals(
   return {
     totalPoints: row?.total_points ?? 0,
     correctCount: row?.correct_count ?? 0,
+    answeredCount: row?.answered_count ?? 0,
     easyCount: row?.easy_count ?? 0,
     mediumCount: row?.medium_count ?? 0,
     hardCount: row?.hard_count ?? 0,
@@ -301,16 +306,37 @@ export function createAnswersRoute(deps: AppDeps = {}) {
       lang === "nl" && nlTranslation ? nlTranslation.answer : song.answer;
 
     const isCorrectInt = isCorrect ? 1 : 0;
-    const pointsAwarded = isCorrect ? song.points : 0;
+    let speedBonus = false;
+    if (!isDemo && isCorrect) {
+      const viewRow = await db
+        .prepare(
+          `SELECT first_shown_at FROM question_views
+           WHERE player_id = ?1 AND song_rank = ?2
+           LIMIT 1`,
+        )
+        .bind(playerId, songRank)
+        .first<{ first_shown_at: number }>();
+
+      if (viewRow !== null) {
+        const elapsedSec = submittedAt - viewRow.first_shown_at;
+        speedBonus = elapsedSec >= 0 && elapsedSec <= SPEED_BONUS_WINDOW_SEC;
+      }
+    }
+    const speedBonusInt = speedBonus ? 1 : 0;
+    const pointsAwarded = isCorrect
+      ? speedBonus
+        ? song.points * SPEED_BONUS_MULTIPLIER
+        : song.points
+      : 0;
 
     try {
       await db
         .prepare(
           `INSERT INTO answers (
              player_id, song_rank, submitted_text,
-             is_correct, points_awarded, match_method,
+             is_correct, points_awarded, speed_bonus, match_method,
              is_demo, submitted_at
-           ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)`,
+           ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)`,
         )
         .bind(
           playerId,
@@ -318,6 +344,7 @@ export function createAnswersRoute(deps: AppDeps = {}) {
           answer,
           isCorrectInt,
           pointsAwarded,
+          speedBonusInt,
           matchMethod,
           isDemoInt,
           submittedAt,
@@ -341,6 +368,7 @@ export function createAnswersRoute(deps: AppDeps = {}) {
     const response: SubmitAnswerResponse = {
       isCorrect,
       pointsAwarded,
+      speedBonus,
       officialAnswer,
       matchMethod,
       submittedAt,

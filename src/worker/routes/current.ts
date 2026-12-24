@@ -52,6 +52,7 @@ interface AttemptRow {
   submitted_text: string;
   is_correct: number;
   points_awarded: number;
+  speed_bonus: number;
   match_method: MatchMethod;
   submitted_at: number;
 }
@@ -126,6 +127,7 @@ async function lookupAttempt(
          a.submitted_text,
          a.is_correct,
          a.points_awarded,
+         a.speed_bonus,
          a.match_method,
          a.submitted_at,
          s.answer AS official_answer
@@ -146,11 +148,38 @@ async function lookupAttempt(
       submittedText: row.submitted_text,
       isCorrect: row.is_correct === 1,
       pointsAwarded: row.points_awarded,
+      speedBonus: row.speed_bonus === 1,
       matchMethod: row.match_method,
       submittedAt: row.submitted_at,
     },
     officialAnswer: row.official_answer,
   };
+}
+
+async function recordAndGetQuestionShownAt(
+  db: D1Database,
+  playerId: string,
+  songRank: number,
+  nowSec: number,
+): Promise<number | null> {
+  const [, selectResult] = await db.batch([
+    db
+      .prepare(
+        `INSERT OR IGNORE INTO question_views (player_id, song_rank, first_shown_at)
+         SELECT p.id, ?2, ?3 FROM players p WHERE p.id = ?1`,
+      )
+      .bind(playerId, songRank, nowSec),
+    db
+      .prepare(
+        `SELECT first_shown_at FROM question_views
+         WHERE player_id = ?1 AND song_rank = ?2
+         LIMIT 1`,
+      )
+      .bind(playerId, songRank),
+  ]);
+
+  const rows = selectResult?.results as Array<{ first_shown_at: number }> | undefined;
+  return rows?.[0]?.first_shown_at ?? null;
 }
 
 function parseAtParam(
@@ -186,6 +215,7 @@ async function buildPlayingResponse(params: {
   source: CurrentSource;
   isDemoInt: 0 | 1;
   playerId: string | null;
+  recordView: boolean;
   serverTimeUtc: number;
   broadcastStartUtc: number | null;
   broadcastEndUtc: number | null;
@@ -198,6 +228,15 @@ async function buildPlayingResponse(params: {
     params.row.rank,
     params.isDemoInt,
   );
+  const questionShownAt =
+    params.recordView && params.playerId !== null
+      ? await recordAndGetQuestionShownAt(
+          params.db,
+          params.playerId,
+          params.row.rank,
+          params.serverTimeUtc,
+        )
+      : null;
   const song = toPublicSong(params.row);
   let resolvedAnswer = officialAnswer;
 
@@ -230,6 +269,7 @@ async function buildPlayingResponse(params: {
       : null,
     nextEventUtc: params.nextEventUtc,
     attempt,
+    questionShownAt,
     ...(params.liveMeta ? { liveMeta: params.liveMeta } : {}),
   };
 }
@@ -325,6 +365,7 @@ export function createCurrentRoute(deps: AppDeps = {}) {
           source: "preview",
           isDemoInt: 1,
           playerId,
+          recordView: false,
           serverTimeUtc,
           broadcastStartUtc,
           broadcastEndUtc,
@@ -344,6 +385,7 @@ export function createCurrentRoute(deps: AppDeps = {}) {
         upcomingSong: null,
         nextEventUtc: null,
         attempt: null,
+        questionShownAt: null,
       };
       return c.json(emptyResponse);
     }
@@ -365,6 +407,7 @@ export function createCurrentRoute(deps: AppDeps = {}) {
         upcomingSong: firstSong ? toUpcomingSong(firstSong) : null,
         nextEventUtc: broadcastStartUtc,
         attempt: null,
+        questionShownAt: null,
       };
       return c.json(response);
     }
@@ -380,6 +423,7 @@ export function createCurrentRoute(deps: AppDeps = {}) {
         upcomingSong: null,
         nextEventUtc: null,
         attempt: null,
+        questionShownAt: null,
       };
       return c.json(response);
     }
@@ -425,6 +469,7 @@ export function createCurrentRoute(deps: AppDeps = {}) {
               source: "live",
               isDemoInt: 0,
               playerId,
+              recordView: true,
               serverTimeUtc,
               broadcastStartUtc,
               broadcastEndUtc,
@@ -466,6 +511,7 @@ export function createCurrentRoute(deps: AppDeps = {}) {
           source: "schedule",
           isDemoInt: 0,
           playerId,
+          recordView: !hasExplicitAt,
           serverTimeUtc,
           broadcastStartUtc,
           broadcastEndUtc,
@@ -494,6 +540,7 @@ export function createCurrentRoute(deps: AppDeps = {}) {
       upcomingSong: nextRow ? toUpcomingSong(nextRow) : null,
       nextEventUtc: nextRow ? nextRow.estimated_start_utc : broadcastEndUtc,
       attempt: null,
+      questionShownAt: null,
     };
     return c.json(response);
   });

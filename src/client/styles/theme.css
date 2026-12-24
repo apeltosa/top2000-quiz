@@ -699,14 +699,62 @@ body {
   padding: 6px 4px 2px;
 }
 
+.question-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
 .question-label {
-  margin: 0 0 6px;
+  margin: 0;
   font-family: var(--font-body);
   font-size: 0.72rem;
   text-transform: uppercase;
   letter-spacing: 0.16em;
   color: var(--accent-gold-text);
   font-weight: 700;
+}
+
+.speed-bonus-badge,
+.answer-speed-bonus-pill {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  border: 1px solid var(--accent-gold);
+  background: linear-gradient(180deg, #fff4d1 0%, var(--accent-gold-soft) 100%);
+  color: var(--accent-gold-text);
+  font-family: var(--font-body);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  box-shadow: inset 0 1px 0 rgba(255, 252, 240, 0.8);
+}
+
+.speed-bonus-badge {
+  padding: 3px 10px;
+  font-size: 0.74rem;
+  font-variant-numeric: tabular-nums;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 252, 240, 0.8),
+    0 2px 8px rgba(200, 155, 60, 0.28);
+  animation: speed-bonus-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes speed-bonus-pulse {
+  0%,
+  100% {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 252, 240, 0.8),
+      0 2px 8px rgba(200, 155, 60, 0.28);
+  }
+  50% {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 252, 240, 0.9),
+      0 0 0 3px rgba(230, 194, 110, 0.32),
+      0 2px 10px rgba(200, 155, 60, 0.42);
+  }
 }
 
 .question-text {
@@ -791,6 +839,18 @@ body {
 
 .answer-reveal-icon {
   flex: 0 0 auto;
+}
+
+.answer-reveal-pills {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.answer-speed-bonus-pill {
+  font-size: 0.72rem;
+  padding: 2px 9px;
 }
 
 .answer-match-hint {
@@ -1730,6 +1790,35 @@ body {
   }
 }
 
+.celebration-medallion-bonus {
+  width: 220px;
+  height: 220px;
+  border-color: #fff2c2;
+  box-shadow:
+    0 0 0 6px rgba(230, 194, 110, 0.36),
+    0 0 32px rgba(230, 194, 110, 0.48),
+    0 18px 46px rgba(10, 32, 28, 0.58),
+    inset 0 2px 22px rgba(255, 242, 194, 0.38);
+}
+
+.celebration-medallion-bonus .celebration-content {
+  padding: 0 34px;
+}
+
+.celebration-medallion-bonus .celebration-points {
+  font-size: 2.8rem;
+  line-height: 0.98;
+}
+
+.celebration-medallion-bonus .celebration-unit {
+  font-size: 0.96rem;
+  margin-top: -1px;
+}
+
+.celebration-medallion-bonus .celebration-difficulty {
+  margin-top: 5px;
+}
+
 .celebration-laurel {
   position: absolute;
   inset: 0;
@@ -1774,6 +1863,36 @@ body {
   text-transform: uppercase;
   color: var(--accent-gold-bright);
   margin-top: -2px;
+}
+
+.celebration-speed-bonus {
+  margin-top: 5px;
+  padding: 2px 8px;
+  max-width: 118px;
+  border-radius: 999px;
+  border: 1px solid #fff2c2;
+  background: linear-gradient(180deg, var(--accent-gold-bright) 0%, var(--accent-gold) 100%);
+  color: var(--bg-emerald-deep);
+  font-family: var(--font-body);
+  font-size: 0.62rem;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: 0.03em;
+  text-align: center;
+  text-transform: uppercase;
+  box-shadow: 0 2px 10px rgba(10, 32, 28, 0.35);
+  animation: celebration-bonus-pop 0.5s cubic-bezier(0.22, 1.32, 0.36, 1) 0.12s both;
+}
+
+@keyframes celebration-bonus-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
 }
 
 .celebration-difficulty {
@@ -1929,8 +2048,36 @@ body {
     height: 184px;
   }
 
+  .celebration-medallion-bonus {
+    width: 200px;
+    height: 200px;
+  }
+
+  .celebration-medallion-bonus .celebration-content {
+    padding: 0 28px;
+  }
+
   .celebration-points {
     font-size: 2.7rem;
+  }
+
+  .celebration-medallion-bonus .celebration-points {
+    font-size: 2.55rem;
+  }
+
+  .celebration-medallion-bonus .celebration-unit {
+    font-size: 0.9rem;
+  }
+
+  .celebration-speed-bonus {
+    font-size: 0.6rem;
+    padding: 2px 7px;
+    max-width: 110px;
+  }
+
+  .speed-bonus-badge {
+    font-size: 0.7rem;
+    padding: 2px 8px;
   }
 }
 
@@ -1941,9 +2088,11 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .rank-medallion-ring,
   .source-dot,
+  .speed-bonus-badge,
   .celebration-overlay,
   .celebration-sunburst,
   .celebration-medallion,
+  .celebration-speed-bonus,
   .celebration-petal,
   .celebration-shimmer {
     animation: none !important;

@@ -46,6 +46,7 @@ describe("Preview / Time-Travel mode (demo=1)", () => {
     expect(defaultBody.source).toBe("preview");
     expect(defaultBody.nextEventUtc).toBeNull();
     expect(defaultBody.attempt).toBeNull();
+    expect(defaultBody.questionShownAt).toBeNull();
     expect(defaultBody.song?.rank).toBe(2000);
     expect(defaultBody.song?.artist).toBe("The Doors");
     expect(defaultBody.song?.title).toBe("Touch Me");
@@ -66,6 +67,7 @@ describe("Preview / Time-Travel mode (demo=1)", () => {
     const midBody = (await midRes.json()) as CurrentSongResponse;
     expect(midBody.status).toBe("playing");
     expect(midBody.source).toBe("preview");
+    expect(midBody.questionShownAt).toBeNull();
     expect(midBody.song?.rank).toBe(1000);
     expect("officialAnswer" in (midBody.song ?? {})).toBe(false);
     expect(midBody.upcomingSong?.rank).toBe(999);
@@ -81,6 +83,7 @@ describe("Preview / Time-Travel mode (demo=1)", () => {
     const finalBody = (await finalRes.json()) as CurrentSongResponse;
     expect(finalBody.status).toBe("playing");
     expect(finalBody.source).toBe("preview");
+    expect(finalBody.questionShownAt).toBeNull();
     expect(finalBody.song?.rank).toBe(1);
     expect(finalBody.song?.artist).toBe("Queen");
     expect(finalBody.song?.title).toBe("Bohemian Rhapsody");
@@ -146,6 +149,7 @@ describe("Preview / Time-Travel mode (demo=1)", () => {
     expect(beforeDemoRes.status).toBe(200);
     const beforeDemo = (await beforeDemoRes.json()) as CurrentSongResponse;
     expect(beforeDemo.attempt).toBeNull();
+    expect(beforeDemo.questionShownAt).toBeNull();
     expect("officialAnswer" in (beforeDemo.song ?? {})).toBe(false);
 
     // Submit demo answer for #2000 (The Doors - Touch Me -> Saxophone, Medium = 2 pts)
@@ -167,6 +171,7 @@ describe("Preview / Time-Travel mode (demo=1)", () => {
     expect(demoSubmitRes.status).toBe(201);
     const demoSubmit = (await demoSubmitRes.json()) as SubmitAnswerResponse;
     expect(demoSubmit.isCorrect).toBe(true);
+    expect(demoSubmit.speedBonus).toBe(false);
     expect(demoSubmit.pointsAwarded).toBe(2);
     expect(demoSubmit.officialAnswer).toBe("Saxophone (played by Curtis Amy)");
     expect(demoSubmit.playerTotals.totalPoints).toBe(2);
@@ -200,7 +205,9 @@ describe("Preview / Time-Travel mode (demo=1)", () => {
     expect(afterDemoRes.status).toBe(200);
     const afterDemo = (await afterDemoRes.json()) as CurrentSongResponse;
     expect(afterDemo.attempt).not.toBeNull();
+    expect(afterDemo.questionShownAt).toBeNull();
     expect(afterDemo.attempt?.isCorrect).toBe(true);
+    expect(afterDemo.attempt?.speedBonus).toBe(false);
     expect(afterDemo.attempt?.pointsAwarded).toBe(2);
     expect(afterDemo.song?.officialAnswer).toBe(
       "Saxophone (played by Curtis Amy)",

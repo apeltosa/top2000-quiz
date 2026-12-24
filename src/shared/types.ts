@@ -84,6 +84,7 @@ export interface PlayerAttempt {
   submittedText: string;
   isCorrect: boolean;
   pointsAwarded: number;
+  speedBonus: boolean;
   matchMethod: MatchMethod;
   submittedAt: number;
 }
@@ -108,6 +109,7 @@ export interface CurrentSongResponse {
   upcomingSong: UpcomingSong | null;
   nextEventUtc: number | null;
   attempt: PlayerAttempt | null;
+  questionShownAt: number | null;
   liveMeta?: LiveMeta;
 }
 
@@ -120,6 +122,7 @@ export interface PlayerResponse {
 export interface PlayerTotals {
   totalPoints: number;
   correctCount: number;
+  answeredCount: number;
   easyCount: number;
   mediumCount: number;
   hardCount: number;
@@ -129,6 +132,7 @@ export interface PlayerTotals {
 export interface SubmitAnswerResponse {
   isCorrect: boolean;
   pointsAwarded: number;
+  speedBonus: boolean;
   officialAnswer: string;
   matchMethod: MatchMethod;
   submittedAt: number;
@@ -141,6 +145,7 @@ export interface LeaderboardEntry {
   displayName: string;
   totalPoints: number;
   correctCount: number;
+  answeredCount: number;
   easyCount: number;
   mediumCount: number;
   hardCount: number;
