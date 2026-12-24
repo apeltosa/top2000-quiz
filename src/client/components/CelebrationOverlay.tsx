@@ -6,6 +6,7 @@ import { formatDifficulty } from "../i18n/translations.ts";
 export interface CelebrationOverlayProps {
   points: number;
   difficulty?: Difficulty;
+  speedBonus?: boolean;
   onDismiss: () => void;
 }
 
@@ -45,6 +46,7 @@ const SUNBURST_RAYS = Array.from({ length: 16 }, (_, idx) => idx * 22.5);
 export function CelebrationOverlay({
   points,
   difficulty,
+  speedBonus = false,
   onDismiss,
 }: CelebrationOverlayProps) {
   const { t } = useI18n();
@@ -80,7 +82,12 @@ export function CelebrationOverlay({
       className="celebration-overlay"
       role="status"
       aria-live="polite"
-      aria-label={t.celebration.ariaLabel(points, pointsWord, difficultyLabel)}
+      aria-label={t.celebration.ariaLabel(
+        points,
+        pointsWord,
+        difficultyLabel,
+        speedBonus,
+      )}
       onClick={onDismiss}
     >
       <div className="celebration-stage">
@@ -151,7 +158,11 @@ export function CelebrationOverlay({
         </div>
 
         {/* Central gilded laurel medallion */}
-        <div className="celebration-medallion">
+        <div
+          className={`celebration-medallion${
+            speedBonus ? " celebration-medallion-bonus" : ""
+          }`}
+        >
           <svg
             className="celebration-laurel"
             viewBox="0 0 200 200"
@@ -213,6 +224,11 @@ export function CelebrationOverlay({
             <span className="celebration-kicker">{t.celebration.kicker}</span>
             <span className="celebration-points">+{points}</span>
             <span className="celebration-unit">{pointsWord}</span>
+            {speedBonus && (
+              <span className="celebration-speed-bonus">
+                {t.celebration.speedBonusPill}
+              </span>
+            )}
             {difficulty && difficultyLabel && (
               <span
                 className={`celebration-difficulty celebration-difficulty-${difficulty.toLowerCase()}`}

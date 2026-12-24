@@ -81,6 +81,7 @@ export function App() {
     id: string;
     points: number;
     difficulty?: Difficulty;
+    speedBonus?: boolean;
   } | null>(null);
   const atParamRef = useRef<string | null>(readQueryAt());
   const playerIdRef = useRef<string | null>(null);
@@ -245,6 +246,7 @@ export function App() {
           id: crypto.randomUUID(),
           points: response.pointsAwarded,
           difficulty: matchedSong?.difficulty,
+          speedBonus: response.speedBonus,
         });
       }
 
@@ -262,6 +264,7 @@ export function App() {
             submittedText,
             isCorrect: response.isCorrect,
             pointsAwarded: response.pointsAwarded,
+            speedBonus: response.speedBonus,
             matchMethod: response.matchMethod,
             submittedAt: response.submittedAt,
           },
@@ -406,6 +409,7 @@ export function App() {
               source={activeData.source}
               playerId={player?.id ?? null}
               attempt={activeData.attempt}
+              questionShownAt={activeData.questionShownAt}
               onAnswerSubmitted={handleAnswerSubmitted}
               onRefreshCurrent={() => {
                 void loadCurrent();
@@ -450,6 +454,7 @@ export function App() {
           key={celebration.id}
           points={celebration.points}
           difficulty={celebration.difficulty}
+          speedBonus={celebration.speedBonus}
           onDismiss={handleDismissCelebration}
         />
       )}

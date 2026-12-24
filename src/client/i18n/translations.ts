@@ -98,6 +98,8 @@ export interface Translations {
     previewProgressAria: string;
     previewProgressText: string;
     triviaQuestion: string;
+    speedBonusCountdown: (seconds: number) => string;
+    speedBonusCountdownAria: (seconds: number) => string;
     upNextAria: string;
     upNext: string;
   };
@@ -117,6 +119,8 @@ export interface Translations {
     emptyError: string;
     submitError: string;
     inputLabel: (points: number, unit: string) => string;
+    inputLabelSpeedBonus: (points: number, unit: string) => string;
+    speedBonusPill: string;
     placeholder: string;
     submitting: string;
     submit: string;
@@ -149,7 +153,13 @@ export interface Translations {
   };
   celebration: {
     kicker: string;
-    ariaLabel: (points: number, pointsWord: string, difficultyLabel?: string) => string;
+    speedBonusPill: string;
+    ariaLabel: (
+      points: number,
+      pointsWord: string,
+      difficultyLabel?: string,
+      speedBonus?: boolean,
+    ) => string;
     hint: string;
   };
   errors: {
@@ -281,6 +291,9 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       previewProgressAria: "Preview mode — no live timer",
       previewProgressText: "Preview Mode · Any Time",
       triviaQuestion: "Trivia Question",
+      speedBonusCountdown: (seconds) => `2× Bonus · ${seconds}s`,
+      speedBonusCountdownAria: (seconds) =>
+        `Double points speed bonus active, ${seconds} ${seconds === 1 ? "second" : "seconds"} remaining`,
       upNextAria: "Up next",
       upNext: "Up Next",
     },
@@ -305,6 +318,9 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       emptyError: "Please enter an answer before submitting.",
       submitError: "Could not submit your answer",
       inputLabel: (points, unit) => `Your Answer (${points} ${unit})`,
+      inputLabelSpeedBonus: (points, unit) =>
+        `Your Answer (${points} ${unit} · 2× Speed Bonus)`,
+      speedBonusPill: "2× Speed Bonus",
       placeholder: "Type your answer…",
       submitting: "Checking…",
       submit: "Submit",
@@ -345,8 +361,9 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     },
     celebration: {
       kicker: "Bravo!",
-      ariaLabel: (points, pointsWord, difficultyLabel) =>
-        `Correct! You earned ${points} ${pointsWord}${difficultyLabel ? `, ${difficultyLabel} difficulty` : ""}. Tap or press Escape to dismiss.`,
+      speedBonusPill: "2× Speed Bonus!",
+      ariaLabel: (points, pointsWord, difficultyLabel, speedBonus) =>
+        `Correct! You earned ${points} ${pointsWord}${difficultyLabel ? `, ${difficultyLabel} difficulty` : ""}${speedBonus ? ", 2× Speed Bonus" : ""}. Tap or press Escape to dismiss.`,
       hint: "Tap or press Esc to continue",
     },
     errors: {
@@ -479,6 +496,9 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       previewProgressAria: "Voorbeeldmodus — geen live timer",
       previewProgressText: "Voorbeeldmodus · Altijd te spelen",
       triviaQuestion: "Quizvraag",
+      speedBonusCountdown: (seconds) => `2× Bonus · ${seconds}s`,
+      speedBonusCountdownAria: (seconds) =>
+        `Dubbele punten snelheidsbonus actief, nog ${seconds} ${seconds === 1 ? "seconde" : "seconden"}`,
       upNextAria: "Hierna",
       upNext: "Hierna",
     },
@@ -503,6 +523,9 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       emptyError: "Vul eerst een antwoord in voordat je verzendt.",
       submitError: "Kon je antwoord niet verzenden",
       inputLabel: (points, unit) => `Jouw antwoord (${points} ${unit})`,
+      inputLabelSpeedBonus: (points, unit) =>
+        `Jouw antwoord (${points} ${unit} · 2× Snelheidsbonus)`,
+      speedBonusPill: "2× Snelheidsbonus",
       placeholder: "Typ je antwoord…",
       submitting: "Controleren…",
       submit: "Verzend",
@@ -543,8 +566,9 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     },
     celebration: {
       kicker: "Bravo!",
-      ariaLabel: (points, pointsWord, difficultyLabel) =>
-        `Goed! Je verdient ${points} ${pointsWord}${difficultyLabel ? `, ${difficultyLabel.toLowerCase()} niveau` : ""}. Tik of druk op Escape om te sluiten.`,
+      speedBonusPill: "2× Snelheidsbonus!",
+      ariaLabel: (points, pointsWord, difficultyLabel, speedBonus) =>
+        `Goed! Je verdient ${points} ${pointsWord}${difficultyLabel ? `, ${difficultyLabel.toLowerCase()} niveau` : ""}${speedBonus ? ", 2× Snelheidsbonus" : ""}. Tik of druk op Escape om te sluiten.`,
       hint: "Tik of druk op Esc om door te gaan",
     },
     errors: {

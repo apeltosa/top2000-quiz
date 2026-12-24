@@ -11,6 +11,8 @@ export const MIN_RANK = 1;
 export const MAX_RANK = 2000;
 
 export const ANSWER_GRACE_PERIOD_SEC = 15;
+export const SPEED_BONUS_WINDOW_SEC = 15;
+export const SPEED_BONUS_MULTIPLIER = 2;
 export const LIVE_CACHE_TTL_SEC = 15;
 
 export const MAX_ANSWER_LENGTH = 300;

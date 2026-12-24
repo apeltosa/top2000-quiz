@@ -1,3 +1,4 @@
+import { SPEED_BONUS_WINDOW_SEC } from "../../shared/constants.ts";
 import type {
   CurrentSource,
   PlayerAttempt,
@@ -23,6 +24,7 @@ interface SongCardProps {
   source?: CurrentSource;
   playerId: string | null;
   attempt: PlayerAttempt | null;
+  questionShownAt: number | null;
   onAnswerSubmitted: (
     songRank: number,
     submittedText: string,
@@ -38,6 +40,7 @@ export function SongCard({
   source = "schedule",
   playerId,
   attempt,
+  questionShownAt,
   onAnswerSubmitted,
   onRefreshCurrent,
 }: SongCardProps) {
@@ -60,6 +63,17 @@ export function SongCard({
   const difficultyClass = `difficulty-badge difficulty-${song.difficulty.toLowerCase()}`;
   const sourceClass = `source-badge source-${source}`;
   const sourceLabel = t.song.sourceLabels[source];
+  const speedBonusRemainingSec =
+    source !== "preview" && attempt === null && questionShownAt !== null
+      ? Math.max(
+          0,
+          Math.min(
+            SPEED_BONUS_WINDOW_SEC,
+            questionShownAt + SPEED_BONUS_WINDOW_SEC - nowUtcSec,
+          ),
+        )
+      : 0;
+  const isSpeedBonusActive = speedBonusRemainingSec > 0;
 
   return (
     <>
@@ -127,7 +141,21 @@ export function SongCard({
         <OrnamentalDivider variant="gold" />
 
         <div className="question-box">
-          <p className="question-label">{t.song.triviaQuestion}</p>
+          <div className="question-header">
+            <p className="question-label">{t.song.triviaQuestion}</p>
+            {speedBonusRemainingSec > 0 && (
+              <span
+                className="speed-bonus-badge"
+                role="timer"
+                aria-live="off"
+                aria-label={t.song.speedBonusCountdownAria(
+                  speedBonusRemainingSec,
+                )}
+              >
+                {t.song.speedBonusCountdown(speedBonusRemainingSec)}
+              </span>
+            )}
+          </div>
           <p className="question-text">{song.question}</p>
         </div>
 
@@ -138,6 +166,7 @@ export function SongCard({
           attempt={attempt}
           officialAnswer={song.officialAnswer}
           isDemo={source === "preview"}
+          isSpeedBonusActive={isSpeedBonusActive}
           onSubmitted={onAnswerSubmitted}
           onRefreshCurrent={onRefreshCurrent}
         />
