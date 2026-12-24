@@ -1199,10 +1199,11 @@ describe("Live-mode 15-second speed bonus", () => {
     expect(aiBody.speedBonus).toBe(true);
     expect(aiBody.pointsAwarded).toBe(6);
 
-    // Total points = 2 + 6 = 8, while E=1, M=0, H=1, correctCount=2
+    // Total points = 2 + 6 = 8, while E=1, M=0, H=1, correctCount=2, answeredCount=2
     expect(aiBody.playerTotals).toEqual({
       totalPoints: 8,
       correctCount: 2,
+      answeredCount: 2,
       easyCount: 1,
       mediumCount: 0,
       hardCount: 1,
@@ -1221,6 +1222,7 @@ describe("Live-mode 15-second speed bonus", () => {
     expect(entry).toMatchObject({
       totalPoints: 8,
       correctCount: 2,
+      answeredCount: 2,
       easyCount: 1,
       mediumCount: 0,
       hardCount: 1,
