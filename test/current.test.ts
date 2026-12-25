@@ -571,4 +571,42 @@ describe("GET /api/current", () => {
     ).first<{ matched_rank: number; status: string }>();
     expect(cacheRow).toEqual({ matched_rank: 2000, status: "matched" });
   });
+
+  it("uses indexed plans without temp B-trees for bounds, active song, and upcoming song queries", async () => {
+    await seedFullSchedule(env.DB);
+    const nowSec = Date.UTC(2026, 11, 24, 23, 6, 0) / 1000;
+
+    const boundsPlan = await env.DB.prepare(
+      `EXPLAIN QUERY PLAN SELECT
+         (SELECT slot_start_utc FROM songs ORDER BY slot_start_utc ASC LIMIT 1) AS start_utc,
+         (SELECT slot_end_utc FROM songs ORDER BY slot_start_utc DESC LIMIT 1) AS end_utc`,
+    ).all<{ detail: string }>();
+    const boundsDetails = (boundsPlan.results ?? []).map((r) => r.detail).join(" | ");
+    expect(boundsDetails).toContain("idx_songs_slot_rank");
+    expect(boundsDetails).not.toMatch(/TEMP B-TREE/i);
+
+    const activePlan = await env.DB.prepare(
+      `EXPLAIN QUERY PLAN SELECT rank FROM songs
+       WHERE estimated_start_utc <= ?1 AND estimated_start_utc >= ?2 AND ?1 < estimated_end_utc
+       ORDER BY estimated_start_utc DESC
+       LIMIT 1`,
+    )
+      .bind(nowSec, nowSec - 900)
+      .all<{ detail: string }>();
+    const activeDetails = (activePlan.results ?? []).map((r) => r.detail).join(" | ");
+    expect(activeDetails).toContain("idx_songs_estimated_window");
+    expect(activeDetails).not.toMatch(/TEMP B-TREE/i);
+
+    const upcomingPlan = await env.DB.prepare(
+      `EXPLAIN QUERY PLAN SELECT rank FROM songs
+       WHERE estimated_start_utc >= ?1
+       ORDER BY estimated_start_utc ASC
+       LIMIT 1`,
+    )
+      .bind(nowSec)
+      .all<{ detail: string }>();
+    const upcomingDetails = (upcomingPlan.results ?? []).map((r) => r.detail).join(" | ");
+    expect(upcomingDetails).toContain("idx_songs_estimated_window");
+    expect(upcomingDetails).not.toMatch(/TEMP B-TREE/i);
+  });
 });

@@ -1,5 +1,9 @@
 import { Hono } from "hono";
-import { MAX_RANK, MIN_RANK } from "../../shared/constants.ts";
+import {
+  MAX_RANK,
+  MAX_SONG_DURATION_SEC,
+  MIN_RANK,
+} from "../../shared/constants.ts";
 import type {
   CurrentSongResponse,
   CurrentSource,
@@ -162,6 +166,19 @@ async function recordAndGetQuestionShownAt(
   songRank: number,
   nowSec: number,
 ): Promise<number | null> {
+  const existing = await db
+    .prepare(
+      `SELECT first_shown_at FROM question_views
+       WHERE player_id = ?1 AND song_rank = ?2
+       LIMIT 1`,
+    )
+    .bind(playerId, songRank)
+    .first<{ first_shown_at: number }>();
+
+  if (existing) {
+    return existing.first_shown_at;
+  }
+
   const [, selectResult] = await db.batch([
     db
       .prepare(
@@ -294,6 +311,7 @@ function parsePreviewRankParam(
 export function createCurrentRoute(deps: AppDeps = {}) {
   const now = deps.now ?? (() => new Date());
   const route = new Hono<{ Bindings: AppBindings }>();
+  let cachedBounds: { startUtc: number; endUtc: number } | null = null;
 
   route.get("/", async (c) => {
     const parsedDemo = parseDemoParam(c.req.query("demo"));
@@ -320,14 +338,28 @@ export function createCurrentRoute(deps: AppDeps = {}) {
       rawPlayerId && rawPlayerId.trim() !== "" ? rawPlayerId.trim() : null;
     const db = c.env.DB;
 
-    const bounds = await db
-      .prepare(
-        "SELECT MIN(slot_start_utc) AS start_utc, MAX(slot_end_utc) AS end_utc FROM songs",
-      )
-      .first<BroadcastBoundsRow>();
-
-    const broadcastStartUtc = bounds?.start_utc ?? null;
-    const broadcastEndUtc = bounds?.end_utc ?? null;
+    let broadcastStartUtc: number | null;
+    let broadcastEndUtc: number | null;
+    if (cachedBounds) {
+      broadcastStartUtc = cachedBounds.startUtc;
+      broadcastEndUtc = cachedBounds.endUtc;
+    } else {
+      const bounds = await db
+        .prepare(
+          `SELECT
+             (SELECT slot_start_utc FROM songs ORDER BY slot_start_utc ASC LIMIT 1) AS start_utc,
+             (SELECT slot_end_utc FROM songs ORDER BY slot_start_utc DESC LIMIT 1) AS end_utc`,
+        )
+        .first<BroadcastBoundsRow>();
+      broadcastStartUtc = bounds?.start_utc ?? null;
+      broadcastEndUtc = bounds?.end_utc ?? null;
+      if (broadcastStartUtc !== null && broadcastEndUtc !== null) {
+        cachedBounds = {
+          startUtc: broadcastStartUtc,
+          endUtc: broadcastEndUtc,
+        };
+      }
+    }
 
     if (parsedDemo.isDemo) {
       const parsedRank = parsePreviewRankParam(c.req.query("rank"));
@@ -393,7 +425,7 @@ export function createCurrentRoute(deps: AppDeps = {}) {
     if (serverTimeUtc < broadcastStartUtc) {
       const firstSong = await db
         .prepare(
-          `SELECT ${UPCOMING_SONG_COLUMNS} FROM songs ORDER BY estimated_start_utc ASC, rank DESC LIMIT 1`,
+          `SELECT ${UPCOMING_SONG_COLUMNS} FROM songs ORDER BY estimated_start_utc ASC LIMIT 1`,
         )
         .first<UpcomingSongRow>();
 
@@ -449,7 +481,7 @@ export function createCurrentRoute(deps: AppDeps = {}) {
             .prepare(
               `SELECT ${UPCOMING_SONG_COLUMNS} FROM songs
                WHERE estimated_start_utc >= ?1
-               ORDER BY estimated_start_utc ASC, rank DESC
+               ORDER BY estimated_start_utc ASC
                LIMIT 1`,
             )
             .bind(liveRow.estimated_end_utc)
@@ -484,11 +516,11 @@ export function createCurrentRoute(deps: AppDeps = {}) {
     const activeRow = await db
       .prepare(
         `SELECT ${PUBLIC_SONG_COLUMNS} FROM songs
-         WHERE estimated_start_utc <= ?1 AND ?1 < estimated_end_utc
-         ORDER BY estimated_start_utc DESC, rank DESC
+         WHERE estimated_start_utc <= ?1 AND estimated_start_utc >= ?2 AND ?1 < estimated_end_utc
+         ORDER BY estimated_start_utc DESC
          LIMIT 1`,
       )
-      .bind(serverTimeUtc)
+      .bind(serverTimeUtc, serverTimeUtc - MAX_SONG_DURATION_SEC)
       .first<SongRow>();
 
     if (activeRow) {
@@ -496,7 +528,7 @@ export function createCurrentRoute(deps: AppDeps = {}) {
         .prepare(
           `SELECT ${UPCOMING_SONG_COLUMNS} FROM songs
            WHERE estimated_start_utc >= ?1
-           ORDER BY estimated_start_utc ASC, rank DESC
+           ORDER BY estimated_start_utc ASC
            LIMIT 1`,
         )
         .bind(activeRow.estimated_end_utc)
@@ -524,7 +556,7 @@ export function createCurrentRoute(deps: AppDeps = {}) {
       .prepare(
         `SELECT ${UPCOMING_SONG_COLUMNS} FROM songs
          WHERE estimated_start_utc > ?1
-         ORDER BY estimated_start_utc ASC, rank DESC
+         ORDER BY estimated_start_utc ASC
          LIMIT 1`,
       )
       .bind(serverTimeUtc)

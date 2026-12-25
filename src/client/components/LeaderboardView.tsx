@@ -10,7 +10,7 @@ import {
   OrnamentalDivider,
 } from "./ArtNouveauFrames.tsx";
 
-const LEADERBOARD_POLL_MS = 15_000;
+const LEADERBOARD_POLL_MS = 30_000;
 
 export interface LeaderboardViewProps {
   isActive: boolean;
@@ -90,15 +90,28 @@ export function LeaderboardView({
     }
 
     const controller = new AbortController();
-    void loadLeaderboard(controller.signal);
+    if (!document.hidden) {
+      void loadLeaderboard(controller.signal);
+    }
 
     const pollId = window.setInterval(() => {
+      if (document.hidden) {
+        return;
+      }
       void loadLeaderboard();
     }, LEADERBOARD_POLL_MS);
+
+    const handleVisibilityChange = () => {
+      if (!document.hidden) {
+        void loadLeaderboard();
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
 
     return () => {
       controller.abort();
       window.clearInterval(pollId);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
   }, [isActive, currentPlayerName, loadLeaderboard]);
 
