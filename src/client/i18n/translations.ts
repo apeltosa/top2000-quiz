@@ -24,6 +24,7 @@ export interface Translations {
     loadingSchedule: string;
     syncQuizError: string;
     verifySessionError: string;
+    storageBlockedWarning: string;
     footer: (tz: string) => string;
   };
   header: {
@@ -202,6 +203,8 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       loadingSchedule: "Tuning in to the Top 2000 schedule…",
       syncQuizError: "Unable to sync quiz state",
       verifySessionError: "Unable to verify player session",
+      storageBlockedWarning:
+        "Your browser is blocking local storage (e.g. Private Browsing or blocked cookies). You can play in this tab, but your session will reset if you reload.",
       footer: (tz) => `Synced with server schedule · Local time zone: ${tz}`,
     },
     header: {
@@ -405,6 +408,8 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       loadingSchedule: "Afstemmen op het Top 2000-schema…",
       syncQuizError: "Kan de quizstatus niet synchroniseren",
       verifySessionError: "Kan je spelerssessie niet verifiëren",
+      storageBlockedWarning:
+        "Je browser blokkeert lokale opslag (bijv. privémodus of geblokkeerde cookies). Je kunt in dit tabblad spelen, maar je sessie gaat verloren als je de pagina herlaadt.",
       footer: (tz) => `Gesynchroniseerd met het serverschema · Lokale tijdzone: ${tz}`,
     },
     header: {

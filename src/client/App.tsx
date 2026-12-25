@@ -22,7 +22,9 @@ import { PreviewBar } from "./components/PreviewBar.tsx";
 import { SongCard } from "./components/SongCard.tsx";
 import { type AppTab, TabNav } from "./components/TabNav.tsx";
 import {
+  buildUrlWithoutRestore,
   clearStoredSession,
+  extractRestorePlayerId,
   loadStoredSession,
   saveStoredSession,
 } from "./utils/session.ts";
@@ -35,6 +37,14 @@ type SessionStatus = "loading" | "ready" | "onboarding";
 function readQueryAt(): string | null {
   try {
     return new URLSearchParams(window.location.search).get("at");
+  } catch {
+    return null;
+  }
+}
+
+function readQueryRestore(): string | null {
+  try {
+    return extractRestorePlayerId(window.location.search);
   } catch {
     return null;
   }
@@ -84,6 +94,7 @@ export function App() {
     speedBonus?: boolean;
   } | null>(null);
   const atParamRef = useRef<string | null>(readQueryAt());
+  const restoreIdRef = useRef<string | null>(readQueryRestore());
   const playerIdRef = useRef<string | null>(null);
   const currentSongRef = useRef(data?.song ?? null);
   const currentReqSeqRef = useRef(0);
@@ -98,23 +109,67 @@ export function App() {
   }, [player?.id]);
 
   useEffect(() => {
+    const restoreId = restoreIdRef.current;
     const stored = loadStoredSession();
-    if (!stored) {
+    if (!restoreId && !stored) {
       setSessionStatus("onboarding");
       return;
     }
 
+    if (restoreId) {
+      try {
+        window.history.replaceState(
+          null,
+          "",
+          buildUrlWithoutRestore(window.location),
+        );
+      } catch {
+        // Ignore history restrictions
+      }
+    }
+
     const controller = new AbortController();
     void (async () => {
+      if (restoreId) {
+        try {
+          const verified = await fetchPlayer(restoreId, controller.signal);
+          restoreIdRef.current = null;
+          const persisted = saveStoredSession({
+            id: verified.id,
+            displayName: verified.displayName,
+          });
+          setPlayer(verified);
+          setSessionStatus("ready");
+          setSessionError(persisted ? null : t.app.storageBlockedWarning);
+          return;
+        } catch (err) {
+          if (err instanceof DOMException && err.name === "AbortError") {
+            return;
+          }
+          restoreIdRef.current = null;
+          if (!stored) {
+            setPlayer(null);
+            setSessionStatus("onboarding");
+            setSessionError(null);
+            return;
+          }
+        }
+      }
+
+      if (!stored) {
+        setSessionStatus("onboarding");
+        return;
+      }
+
       try {
         const verified = await fetchPlayer(stored.id, controller.signal);
-        saveStoredSession({
+        const persisted = saveStoredSession({
           id: verified.id,
           displayName: verified.displayName,
         });
         setPlayer(verified);
         setSessionStatus("ready");
-        setSessionError(null);
+        setSessionError(persisted ? null : t.app.storageBlockedWarning);
       } catch (err) {
         if (err instanceof DOMException && err.name === "AbortError") {
           return;
@@ -145,18 +200,30 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const handlePlayerCreated = useCallback((created: PlayerResponse) => {
-    saveStoredSession({ id: created.id, displayName: created.displayName });
-    setPlayer(created);
-    setSessionStatus("ready");
-    setSessionError(null);
-  }, []);
+  const handlePlayerCreated = useCallback(
+    (created: PlayerResponse) => {
+      const persisted = saveStoredSession({
+        id: created.id,
+        displayName: created.displayName,
+      });
+      setPlayer(created);
+      setSessionStatus("ready");
+      setSessionError(persisted ? null : t.app.storageBlockedWarning);
+    },
+    [t],
+  );
 
-  const handlePlayerUpdated = useCallback((updated: PlayerResponse) => {
-    saveStoredSession({ id: updated.id, displayName: updated.displayName });
-    setPlayer(updated);
-    setSessionError(null);
-  }, []);
+  const handlePlayerUpdated = useCallback(
+    (updated: PlayerResponse) => {
+      const persisted = saveStoredSession({
+        id: updated.id,
+        displayName: updated.displayName,
+      });
+      setPlayer(updated);
+      setSessionError(persisted ? null : t.app.storageBlockedWarning);
+    },
+    [t],
+  );
 
   const loadCurrent = useCallback(
     async (signal?: AbortSignal) => {

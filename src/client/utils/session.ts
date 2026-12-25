@@ -1,6 +1,11 @@
 export const SESSION_STORAGE_KEY = "top2000_player_session";
 import { MAX_DISPLAY_NAME_LENGTH } from "../../shared/constants.ts";
 
+export {
+  buildUrlWithoutRestore,
+  extractRestorePlayerId,
+} from "../../shared/session-restore.ts";
+
 export { MAX_DISPLAY_NAME_LENGTH };
 
 export interface StoredPlayerSession {
@@ -69,7 +74,7 @@ export function loadStoredSession(): StoredPlayerSession | null {
   }
 }
 
-export function saveStoredSession(session: StoredPlayerSession): void {
+export function saveStoredSession(session: StoredPlayerSession): boolean {
   try {
     window.localStorage.setItem(
       SESSION_STORAGE_KEY,
@@ -78,8 +83,10 @@ export function saveStoredSession(session: StoredPlayerSession): void {
         displayName: session.displayName,
       }),
     );
+    return true;
   } catch {
     // Ignore storage quota or privacy-mode errors so gameplay can continue
+    return false;
   }
 }
 
