@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  DEFAULT_HOUR_START_OFFSET_SEC,
   DEFAULT_SONG_DURATION_SEC,
   DEFAULT_TALK_GAP_SEC,
   type DurationCheckpointLike,
@@ -79,6 +80,7 @@ function main(): void {
   const scheduledSongs = buildSchedule(rawSongs, {
     defaultDurationSec: DEFAULT_SONG_DURATION_SEC,
     talkGapSec: DEFAULT_TALK_GAP_SEC,
+    hourStartOffsetSec: DEFAULT_HOUR_START_OFFSET_SEC,
     durationLookup,
   });
   const sql = generateSeedSql(scheduledSongs);
@@ -95,7 +97,7 @@ function main(): void {
   const last = scheduledSongs[scheduledSongs.length - 1]!;
   console.log(
     `Generated ${outPath} with ${scheduledSongs.length} songs ` +
-      `(nlTranslations: ${nlCount}, enriched: ${enrichedCount}, default ${DEFAULT_SONG_DURATION_SEC}s: ${scheduledSongs.length - enrichedCount}, talkGap: ${DEFAULT_TALK_GAP_SEC}s, ` +
+      `(nlTranslations: ${nlCount}, enriched: ${enrichedCount}, default ${DEFAULT_SONG_DURATION_SEC}s: ${scheduledSongs.length - enrichedCount}, talkGap: ${DEFAULT_TALK_GAP_SEC}s, hourStartOffset: ${DEFAULT_HOUR_START_OFFSET_SEC}s, ` +
       `first: #${first.rank} ${new Date(first.estimatedStartUtc * 1000).toISOString()}, ` +
       `last: #${last.rank} ${new Date(last.estimatedEndUtc * 1000).toISOString()})`,
   );

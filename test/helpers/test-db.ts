@@ -4,19 +4,40 @@ import type { ScheduledSong } from "../../src/shared/types.ts";
 import fullSeedSql from "../../db/seed.sql?raw";
 
 const INSERT_SONG_SQL = `
-  INSERT OR REPLACE INTO songs (
+  INSERT INTO songs (
     rank, artist, title, year,
     date_cet, time_slot_cet, date_eet, time_slot_eet,
     slot_start_utc, slot_end_utc, duration_sec,
     estimated_start_utc, estimated_end_utc,
     difficulty, points, question, answer
   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  ON CONFLICT(rank) DO UPDATE SET
+    artist = excluded.artist,
+    title = excluded.title,
+    year = excluded.year,
+    date_cet = excluded.date_cet,
+    time_slot_cet = excluded.time_slot_cet,
+    date_eet = excluded.date_eet,
+    time_slot_eet = excluded.time_slot_eet,
+    slot_start_utc = excluded.slot_start_utc,
+    slot_end_utc = excluded.slot_end_utc,
+    duration_sec = excluded.duration_sec,
+    estimated_start_utc = excluded.estimated_start_utc,
+    estimated_end_utc = excluded.estimated_end_utc,
+    difficulty = excluded.difficulty,
+    points = excluded.points,
+    question = excluded.question,
+    answer = excluded.answer
 `;
 
 const INSERT_TRANSLATION_SQL = `
-  INSERT OR REPLACE INTO song_translations (
+  INSERT INTO song_translations (
     song_rank, lang, question, answer, translated_at
   ) VALUES (?, 'nl', ?, ?, 0)
+  ON CONFLICT(song_rank, lang) DO UPDATE SET
+    question = excluded.question,
+    answer = excluded.answer,
+    translated_at = excluded.translated_at
 `;
 
 export async function applyTestMigrations(
@@ -78,8 +99,8 @@ export async function seedFullSchedule(
     .map((line: string) => line.trim())
     .filter(
       (line: string) =>
-        line.startsWith("INSERT OR REPLACE INTO songs") ||
-        line.startsWith("INSERT OR REPLACE INTO song_translations"),
+        line.startsWith("INSERT INTO songs") ||
+        line.startsWith("INSERT INTO song_translations"),
     );
 
   const statements = lines.map((sql: string) => db.prepare(sql));

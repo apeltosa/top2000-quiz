@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  DEFAULT_HOUR_START_OFFSET_SEC,
   DEFAULT_SONG_DURATION_SEC,
   DEFAULT_TALK_GAP_SEC,
   HOUR_SECONDS,
@@ -126,15 +127,18 @@ describe("parseScheduleCsv", () => {
     ]);
 
     const fullSql = generateSeedSql(scheduled);
-    expect(fullSql).toContain("INSERT OR REPLACE INTO songs");
+    expect(fullSql).toContain("INSERT INTO songs");
+    expect(fullSql).toContain("ON CONFLICT(rank) DO UPDATE SET");
+    expect(fullSql).not.toContain("INSERT OR REPLACE");
     expect(fullSql).toContain(
-      "INSERT OR REPLACE INTO song_translations (song_rank, lang, question, answer, translated_at) VALUES (2000, 'nl', 'Welk instrument speelt de solo in The Doors'' \"Touch Me\"?', 'Saxofoon', 0);",
+      "INSERT INTO song_translations (song_rank, lang, question, answer, translated_at) VALUES (2000, 'nl', 'Welk instrument speelt de solo in The Doors'' \"Touch Me\"?', 'Saxofoon', 0) ON CONFLICT(song_rank, lang) DO UPDATE SET question = excluded.question, answer = excluded.answer, translated_at = excluded.translated_at;",
     );
 
     const nlOnlySql = generateTranslationsSeedSql(scheduled);
-    expect(nlOnlySql).not.toContain("INSERT OR REPLACE INTO songs");
+    expect(nlOnlySql).not.toContain("INSERT INTO songs");
+    expect(nlOnlySql).not.toContain("INSERT OR REPLACE");
     expect(nlOnlySql).toContain(
-      "INSERT OR REPLACE INTO song_translations (song_rank, lang, question, answer, translated_at) VALUES (2000, 'nl', 'Welk instrument speelt de solo in The Doors'' \"Touch Me\"?', 'Saxofoon', 0);",
+      "INSERT INTO song_translations (song_rank, lang, question, answer, translated_at) VALUES (2000, 'nl', 'Welk instrument speelt de solo in The Doors'' \"Touch Me\"?', 'Saxofoon', 0) ON CONFLICT(song_rank, lang) DO UPDATE SET question = excluded.question, answer = excluded.answer, translated_at = excluded.translated_at;",
     );
   });
 });
@@ -174,22 +178,24 @@ describe("buildSchedule", () => {
     expect(scheduled.map((s) => s.points)).toEqual([2, 1, 3]);
 
     const slotStart = Date.UTC(2026, 11, 24, 23, 0, 0) / 1000;
-    expect(scheduled[0]?.estimatedStartUtc).toBe(slotStart);
+    const firstSongStart = slotStart + DEFAULT_HOUR_START_OFFSET_SEC;
+    expect(scheduled[0]?.slotStartUtc).toBe(slotStart);
+    expect(scheduled[0]?.estimatedStartUtc).toBe(firstSongStart);
     expect(scheduled[0]?.estimatedEndUtc).toBe(
-      slotStart + DEFAULT_SONG_DURATION_SEC,
+      firstSongStart + DEFAULT_SONG_DURATION_SEC,
     );
     expect(scheduled[1]?.estimatedStartUtc).toBe(
-      slotStart + DEFAULT_SONG_DURATION_SEC + DEFAULT_TALK_GAP_SEC,
+      firstSongStart + DEFAULT_SONG_DURATION_SEC + DEFAULT_TALK_GAP_SEC,
     );
     expect(scheduled[2]?.estimatedEndUtc).toBe(
-      slotStart + 3 * DEFAULT_SONG_DURATION_SEC + 2 * DEFAULT_TALK_GAP_SEC,
+      firstSongStart + 3 * DEFAULT_SONG_DURATION_SEC + 2 * DEFAULT_TALK_GAP_SEC,
     );
     // Trailing remainder leaves room for intermission
     expect(scheduled[2]!.estimatedEndUtc).toBeLessThan(scheduled[2]!.slotEndUtc);
   });
 
-  it("proportionally scales song durations and gaps when a slot exceeds 3600s", () => {
-    // 16 songs * 230s + 15 * 15s = 3905s > 3600s
+  it("proportionally scales song durations and gaps when a slot exceeds the playable window (3300s)", () => {
+    // 16 songs * 230s + 15 * 15s = 3905s > 3300s
     const songs: RawCsvSong[] = Array.from({ length: 16 }, (_, i) =>
       makeSong({
         rank: 1988 - i,
@@ -208,7 +214,7 @@ describe("buildSchedule", () => {
       expect(current.durationSec).toBeGreaterThan(0);
       expect(current.durationSec).toBeLessThan(DEFAULT_SONG_DURATION_SEC);
       expect(current.estimatedStartUtc).toBeGreaterThanOrEqual(
-        current.slotStartUtc,
+        current.slotStartUtc + DEFAULT_HOUR_START_OFFSET_SEC,
       );
       expect(current.estimatedEndUtc).toBeLessThanOrEqual(current.slotEndUtc);
       if (i > 0) {
@@ -237,7 +243,9 @@ describe("buildSchedule", () => {
     const sql = generateSeedSql(scheduled);
     expect(sql).toContain("'The Devil''s Son'");
     expect(sql).toContain("'What''s the album?'");
-    expect(sql).toContain("INSERT OR REPLACE INTO songs");
+    expect(sql).toContain("INSERT INTO songs");
+    expect(sql).toContain("ON CONFLICT(rank) DO UPDATE SET");
+    expect(sql).not.toContain("INSERT OR REPLACE");
   });
 
   it("uses enriched durations with 230s fallback, 15s talk gaps, and leaves trailing intermission when under 3600s", () => {
@@ -260,28 +268,31 @@ describe("buildSchedule", () => {
     });
 
     const slotStart = Date.UTC(2026, 11, 24, 23, 0, 0) / 1000;
+    const firstSongStart = slotStart + DEFAULT_HOUR_START_OFFSET_SEC;
     const slotEnd = slotStart + HOUR_SECONDS;
 
     expect(scheduled.map((s) => s.durationSec)).toEqual([190, 247, 230, 230]);
-    expect(scheduled[0]?.estimatedStartUtc).toBe(slotStart);
-    expect(scheduled[0]?.estimatedEndUtc).toBe(slotStart + 190);
-    expect(scheduled[1]?.estimatedStartUtc).toBe(slotStart + 190 + 15);
-    expect(scheduled[1]?.estimatedEndUtc).toBe(slotStart + 190 + 15 + 247);
-    expect(scheduled[2]?.estimatedStartUtc).toBe(slotStart + 190 + 15 + 247 + 15);
+    expect(scheduled[0]?.estimatedStartUtc).toBe(firstSongStart);
+    expect(scheduled[0]?.estimatedEndUtc).toBe(firstSongStart + 190);
+    expect(scheduled[1]?.estimatedStartUtc).toBe(firstSongStart + 190 + 15);
+    expect(scheduled[1]?.estimatedEndUtc).toBe(firstSongStart + 190 + 15 + 247);
+    expect(scheduled[2]?.estimatedStartUtc).toBe(
+      firstSongStart + 190 + 15 + 247 + 15,
+    );
     expect(scheduled[3]?.estimatedEndUtc).toBe(
-      slotStart + 190 + 247 + 230 + 230 + 3 * 15,
+      firstSongStart + 190 + 247 + 230 + 230 + 3 * 15,
     );
     // Trailing intermission window
     expect(slotEnd - scheduled[3]!.estimatedEndUtc).toBe(
-      HOUR_SECONDS - (190 + 247 + 230 + 230 + 45),
+      HOUR_SECONDS - DEFAULT_HOUR_START_OFFSET_SEC - (190 + 247 + 230 + 230 + 45),
     );
 
     const sql = generateSeedSql(scheduled);
-    expect(sql).toContain(`, 190, ${slotStart}, ${slotStart + 190},`);
+    expect(sql).toContain(`, 190, ${firstSongStart}, ${firstSongStart + 190},`);
   });
 
-  it("does not scale when total durations plus gaps equal exactly 3600s", () => {
-    // 3 songs: 1190 + 15 + 1190 + 15 + 1190 = 3600
+  it("does not scale when total durations plus gaps equal exactly 3300s", () => {
+    // 3 songs: 1090 + 15 + 1090 + 15 + 1090 = 3300
     const songs = [
       makeSong({ rank: 300 }),
       makeSong({ rank: 299 }),
@@ -289,19 +300,22 @@ describe("buildSchedule", () => {
     ];
 
     const scheduled = buildSchedule(songs, {
-      durationLookup: () => 1190,
+      durationLookup: () => 1090,
       talkGapSec: 15,
     });
 
-    expect(scheduled.map((s) => s.durationSec)).toEqual([1190, 1190, 1190]);
+    expect(scheduled.map((s) => s.durationSec)).toEqual([1090, 1090, 1090]);
+    expect(scheduled[0]!.estimatedStartUtc).toBe(
+      scheduled[0]!.slotStartUtc + DEFAULT_HOUR_START_OFFSET_SEC,
+    );
     expect(scheduled[1]!.estimatedStartUtc - scheduled[0]!.estimatedEndUtc).toBe(
       15,
     );
     expect(scheduled[2]!.estimatedEndUtc).toBe(scheduled[2]!.slotEndUtc);
   });
 
-  it("supports configurable talk gap and scales both durations and gaps proportionally above 3600s", () => {
-    // 10 songs * 400s + 9 * 20s = 4180s > 3600s
+  it("supports configurable talk gap and scales both durations and gaps proportionally above 3300s", () => {
+    // 10 songs * 400s + 9 * 20s = 4180s > 3300s
     const songs: RawCsvSong[] = Array.from({ length: 10 }, (_, i) =>
       makeSong({
         rank: 500 - i,
@@ -313,7 +327,7 @@ describe("buildSchedule", () => {
       talkGapSec: 20,
     });
 
-    const expectedScale = 3600 / 4180;
+    const expectedScale = (HOUR_SECONDS - DEFAULT_HOUR_START_OFFSET_SEC) / 4180;
     const expectedDuration = Math.floor(400 * expectedScale);
     const expectedGap = Math.floor(20 * expectedScale);
 
@@ -324,6 +338,17 @@ describe("buildSchedule", () => {
     expect(scheduled[scheduled.length - 1]!.estimatedEndUtc).toBeLessThanOrEqual(
       scheduled[0]!.slotEndUtc,
     );
+  });
+
+  it("supports overriding hourStartOffsetSec (default 300s / :05 past)", () => {
+    const slotStart = Date.UTC(2026, 11, 24, 23, 0, 0) / 1000;
+    const defaultScheduled = buildSchedule([makeSong({ rank: 2000 })]);
+    expect(defaultScheduled[0]?.estimatedStartUtc).toBe(slotStart + 300);
+
+    const zeroOffsetScheduled = buildSchedule([makeSong({ rank: 2000 })], {
+      hourStartOffsetSec: 0,
+    });
+    expect(zeroOffsetScheduled[0]?.estimatedStartUtc).toBe(slotStart);
   });
 });
 

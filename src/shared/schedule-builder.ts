@@ -1,5 +1,6 @@
 import {
   CET_OFFSET_SEC,
+  DEFAULT_HOUR_START_OFFSET_SEC,
   DEFAULT_SONG_DURATION_SEC,
   DEFAULT_TALK_GAP_SEC,
   HOUR_SECONDS,
@@ -9,6 +10,7 @@ import {
 import type { Difficulty, Points, RawCsvSong, ScheduledSong } from "./types.ts";
 
 export {
+  DEFAULT_HOUR_START_OFFSET_SEC,
   DEFAULT_SONG_DURATION_SEC,
   DEFAULT_TALK_GAP_SEC,
   HOUR_SECONDS,
@@ -311,14 +313,18 @@ export function createDurationLookup(
 export interface BuildScheduleOptions {
   defaultDurationSec?: number;
   talkGapSec?: number;
+  hourStartOffsetSec?: number;
   durationLookup?: (song: RawCsvSong) => number | undefined;
 }
 
 /**
  * Assigns sequential UTC song windows within each CET hourly slot (ordered
- * descending by rank). If total durations plus talk gaps exceed the slot span,
- * durations and gaps are scaled proportionally so every song fits inside the hour.
- * Trailing remainder after the final song acts as end-of-hour intermission.
+ * descending by rank). The first song of each hour starts at `hourStartOffsetSec`
+ * past the full hour (default 300s / `:05`). If total durations plus talk gaps
+ * exceed the remaining slot span (`slotSpan - startOffsetSec`, i.e. 3300s for a
+ * 1-hour slot), durations and gaps are scaled proportionally so every song fits
+ * inside the hour. Trailing remainder after the final song acts as end-of-hour
+ * intermission.
  */
 export function buildSchedule(
   rows: RawCsvSong[],
@@ -327,6 +333,8 @@ export function buildSchedule(
   const defaultDurationSec =
     options.defaultDurationSec ?? DEFAULT_SONG_DURATION_SEC;
   const talkGapSec = options.talkGapSec ?? DEFAULT_TALK_GAP_SEC;
+  const rawStartOffsetSec =
+    options.hourStartOffsetSec ?? DEFAULT_HOUR_START_OFFSET_SEC;
 
   const groups = new Map<
     string,
@@ -357,6 +365,10 @@ export function buildSchedule(
     // Countdown order within the hour: rank DESC (e.g. 2000 -> 1999 -> ... -> 1)
     const songsInHour = [...group.songs].sort((a, b) => b.rank - a.rank);
     const slotSpan = group.slotEndUtc - group.slotStartUtc;
+    const startOffsetSec = Number.isFinite(rawStartOffsetSec)
+      ? Math.max(0, Math.min(Math.round(rawStartOffsetSec), Math.max(0, slotSpan - 1)))
+      : 0;
+    const availableSpan = slotSpan - startOffsetSec;
 
     const rawDurations = songsInHour.map((song) => {
       const candidate = options.durationLookup?.(song);
@@ -377,20 +389,20 @@ export function buildSchedule(
     let durations = rawDurations;
     let effectiveGap = talkGapSec;
 
-    if (rawTotal > slotSpan && rawTotal > 0) {
-      const scale = slotSpan / rawTotal;
+    if (rawTotal > availableSpan && rawTotal > 0) {
+      const scale = availableSpan / rawTotal;
       durations = rawDurations.map((d) => Math.max(1, Math.floor(d * scale)));
       effectiveGap = Math.floor(talkGapSec * scale);
 
       // Guard against edge-case rounding overflow from Math.max(1, ...)
       let total =
         durations.reduce((sum, d) => sum + d, 0) + gapCount * effectiveGap;
-      while (total > slotSpan && effectiveGap > 0) {
+      while (total > availableSpan && effectiveGap > 0) {
         effectiveGap--;
         total -= gapCount;
       }
-      if (total > slotSpan) {
-        const overflow = total - slotSpan;
+      if (total > availableSpan) {
+        const overflow = total - availableSpan;
         const lastIdx = durations.length - 1;
         if (lastIdx >= 0) {
           durations[lastIdx] = Math.max(1, durations[lastIdx]! - overflow);
@@ -398,7 +410,7 @@ export function buildSchedule(
       }
     }
 
-    let cursor = group.slotStartUtc;
+    let cursor = group.slotStartUtc + startOffsetSec;
     for (let i = 0; i < songsInHour.length; i++) {
       const song = songsInHour[i]!;
       const durationSec = durations[i]!;
@@ -429,20 +441,26 @@ export function escapeSqlString(value: string): string {
   return `'${value.replaceAll("'", "''")}'`;
 }
 
+function formatTranslationUpsertSql(song: ScheduledSong): string | null {
+  if (!song.questionNl || !song.answerNl) {
+    return null;
+  }
+  const values = [
+    String(song.rank),
+    "'nl'",
+    escapeSqlString(song.questionNl),
+    escapeSqlString(song.answerNl),
+    "0",
+  ].join(", ");
+  return `INSERT INTO song_translations (song_rank, lang, question, answer, translated_at) VALUES (${values}) ON CONFLICT(song_rank, lang) DO UPDATE SET question = excluded.question, answer = excluded.answer, translated_at = excluded.translated_at;`;
+}
+
 export function generateTranslationsSeedSql(songs: ScheduledSong[]): string {
   const statements: string[] = [];
   for (const song of songs) {
-    if (song.questionNl && song.answerNl) {
-      const values = [
-        String(song.rank),
-        "'nl'",
-        escapeSqlString(song.questionNl),
-        escapeSqlString(song.answerNl),
-        "0",
-      ].join(", ");
-      statements.push(
-        `INSERT OR REPLACE INTO song_translations (song_rank, lang, question, answer, translated_at) VALUES (${values});`,
-      );
+    const stmt = formatTranslationUpsertSql(song);
+    if (stmt) {
+      statements.push(stmt);
     }
   }
 
@@ -483,22 +501,14 @@ export function generateSeedSql(songs: ScheduledSong[]): string {
       escapeSqlString(song.answer),
     ].join(", ");
 
-    return `INSERT OR REPLACE INTO songs (rank, artist, title, year, date_cet, time_slot_cet, date_eet, time_slot_eet, slot_start_utc, slot_end_utc, duration_sec, estimated_start_utc, estimated_end_utc, difficulty, points, question, answer) VALUES (${values});`;
+    return `INSERT INTO songs (rank, artist, title, year, date_cet, time_slot_cet, date_eet, time_slot_eet, slot_start_utc, slot_end_utc, duration_sec, estimated_start_utc, estimated_end_utc, difficulty, points, question, answer) VALUES (${values}) ON CONFLICT(rank) DO UPDATE SET artist = excluded.artist, title = excluded.title, year = excluded.year, date_cet = excluded.date_cet, time_slot_cet = excluded.time_slot_cet, date_eet = excluded.date_eet, time_slot_eet = excluded.time_slot_eet, slot_start_utc = excluded.slot_start_utc, slot_end_utc = excluded.slot_end_utc, duration_sec = excluded.duration_sec, estimated_start_utc = excluded.estimated_start_utc, estimated_end_utc = excluded.estimated_end_utc, difficulty = excluded.difficulty, points = excluded.points, question = excluded.question, answer = excluded.answer;`;
   });
 
   const translationStatements: string[] = [];
   for (const song of songs) {
-    if (song.questionNl && song.answerNl) {
-      const values = [
-        String(song.rank),
-        "'nl'",
-        escapeSqlString(song.questionNl),
-        escapeSqlString(song.answerNl),
-        "0",
-      ].join(", ");
-      translationStatements.push(
-        `INSERT OR REPLACE INTO song_translations (song_rank, lang, question, answer, translated_at) VALUES (${values});`,
-      );
+    const stmt = formatTranslationUpsertSql(song);
+    if (stmt) {
+      translationStatements.push(stmt);
     }
   }
 

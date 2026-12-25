@@ -122,7 +122,7 @@ describe("Preview / Time-Travel mode (demo=1)", () => {
   });
 
   it("isolates demo answers, officialAnswer reveal, duplicate checks, and leaderboards from live mode", async () => {
-    const song2000StartSec = Date.UTC(2026, 11, 24, 23, 0, 0) / 1000;
+    const song2000StartSec = Date.UTC(2026, 11, 24, 23, 5, 0) / 1000;
     const preApp = createApp({ now: () => PRE_BROADCAST_DATE });
 
     // Create a player

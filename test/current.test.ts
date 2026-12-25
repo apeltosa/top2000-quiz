@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { createExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { buildSchedule } from "../src/shared/schedule-builder.ts";
+import {
+  buildSchedule,
+  generateSeedSql,
+} from "../src/shared/schedule-builder.ts";
 import type {
   CurrentSongResponse,
   PlayerResponse,
@@ -102,9 +105,9 @@ describe("GET /api/current", () => {
     await seedSongs(buildSchedule(SAMPLE_SONGS), env.DB);
     const app = createApp();
 
-    // 60 seconds into #2000 (starts at 2026-12-24T23:00:00Z)
+    // 60 seconds into #2000 (starts at 2026-12-24T23:05:00Z)
     const res = await app.request(
-      "/api/current?at=2026-12-24T23:01:00Z",
+      "/api/current?at=2026-12-24T23:06:00Z",
       undefined,
       env,
       createExecutionContext(),
@@ -128,6 +131,26 @@ describe("GET /api/current", () => {
     // Double-check the raw JSON payload never leaks the answer text
     expect(JSON.stringify(body)).not.toContain("Saxophone");
     expect(JSON.stringify(body)).not.toContain("Curtis Amy");
+  });
+
+  it("returns intermission during the first 5 minutes of the hour before the :05 start", async () => {
+    await seedSongs(buildSchedule(SAMPLE_SONGS), env.DB);
+    const app = createApp();
+
+    const res = await app.request(
+      "/api/current?at=2026-12-24T23:02:00Z",
+      undefined,
+      env,
+      createExecutionContext(),
+    );
+    expect(res.status).toBe(200);
+
+    const body = (await res.json()) as CurrentSongResponse;
+    expect(body.status).toBe("intermission");
+    expect(body.source).toBe("schedule");
+    expect(body.song).toBeNull();
+    expect(body.upcomingSong?.rank).toBe(2000);
+    expect(body.nextEventUtc).toBe(Date.UTC(2026, 11, 24, 23, 5, 0) / 1000);
   });
 
   it("returns intermission during end-of-hour trailing remainder with next song", async () => {
@@ -442,5 +465,110 @@ describe("GET /api/current", () => {
     const postBody = (await postRes.json()) as CurrentSongResponse;
     expect(postBody.status).toBe("post_broadcast");
     expect(postBody.questionShownAt).toBeNull();
+  });
+
+  it("re-seeding with generateSeedSql updates song timestamps in place without affecting answers, question_views, or live_cache", async () => {
+    const oldSchedule = buildSchedule(SAMPLE_SONGS, { hourStartOffsetSec: 0 });
+    await seedSongs(oldSchedule, env.DB);
+    const old2000 = oldSchedule.find((s) => s.rank === 2000)!;
+    const old1999 = oldSchedule.find((s) => s.rank === 1999)!;
+
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO players (id, display_name, created_at) VALUES (?1, ?2, ?3)",
+      ).bind("player-reseed", "Alice", old2000.estimatedStartUtc),
+      env.DB.prepare(
+        `INSERT INTO answers (
+           player_id, song_rank, submitted_text, is_correct,
+           points_awarded, speed_bonus, match_method, is_demo, submitted_at
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)`,
+      ).bind(
+        "player-reseed",
+        2000,
+        "Saxophone",
+        1,
+        4,
+        1,
+        "exact",
+        0,
+        old2000.estimatedStartUtc + 5,
+      ),
+      env.DB.prepare(
+        "INSERT INTO question_views (player_id, song_rank, first_shown_at) VALUES (?1, ?2, ?3)",
+      ).bind("player-reseed", 2000, old2000.estimatedStartUtc + 2),
+      // Unanswered song: INSERT OR REPLACE would cascade-delete this row
+      env.DB.prepare(
+        "INSERT INTO question_views (player_id, song_rank, first_shown_at) VALUES (?1, ?2, ?3)",
+      ).bind("player-reseed", 1999, old1999.estimatedStartUtc + 3),
+      env.DB.prepare(
+        `INSERT INTO live_cache (id, fetched_at, raw_artist, raw_title, matched_rank, status)
+         VALUES (1, ?1, ?2, ?3, ?4, ?5)`,
+      ).bind(
+        old2000.estimatedStartUtc + 10,
+        "The Doors",
+        "Touch Me",
+        2000,
+        "matched",
+      ),
+    ]);
+
+    const newSchedule = buildSchedule(SAMPLE_SONGS);
+    const seedSql = generateSeedSql(newSchedule);
+    const statements = seedSql
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0 && !line.startsWith("--"))
+      .map((sql) => env.DB.prepare(sql));
+
+    await env.DB.batch(statements);
+
+    const updated2000 = await env.DB.prepare(
+      "SELECT estimated_start_utc FROM songs WHERE rank = 2000",
+    ).first<{ estimated_start_utc: number }>();
+    const updated1999 = await env.DB.prepare(
+      "SELECT estimated_start_utc FROM songs WHERE rank = 1999",
+    ).first<{ estimated_start_utc: number }>();
+    expect(updated2000?.estimated_start_utc).toBe(
+      old2000.estimatedStartUtc + 300,
+    );
+    expect(updated1999?.estimated_start_utc).toBe(
+      old1999.estimatedStartUtc + 300,
+    );
+
+    const answerRow = await env.DB.prepare(
+      `SELECT submitted_text, is_correct, points_awarded, speed_bonus, submitted_at
+       FROM answers WHERE player_id = ?1 AND song_rank = 2000 AND is_demo = 0`,
+    )
+      .bind("player-reseed")
+      .first<{
+        submitted_text: string;
+        is_correct: number;
+        points_awarded: number;
+        speed_bonus: number;
+        submitted_at: number;
+      }>();
+    expect(answerRow).toEqual({
+      submitted_text: "Saxophone",
+      is_correct: 1,
+      points_awarded: 4,
+      speed_bonus: 1,
+      submitted_at: old2000.estimatedStartUtc + 5,
+    });
+
+    const viewRows = await env.DB.prepare(
+      `SELECT song_rank, first_shown_at FROM question_views
+       WHERE player_id = ?1 ORDER BY song_rank DESC`,
+    )
+      .bind("player-reseed")
+      .all<{ song_rank: number; first_shown_at: number }>();
+    expect(viewRows.results).toEqual([
+      { song_rank: 2000, first_shown_at: old2000.estimatedStartUtc + 2 },
+      { song_rank: 1999, first_shown_at: old1999.estimatedStartUtc + 3 },
+    ]);
+
+    const cacheRow = await env.DB.prepare(
+      "SELECT matched_rank, status FROM live_cache WHERE id = 1",
+    ).first<{ matched_rank: number; status: string }>();
+    expect(cacheRow).toEqual({ matched_rank: 2000, status: "matched" });
   });
 });

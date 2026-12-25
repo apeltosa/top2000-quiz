@@ -269,12 +269,12 @@ describe("NPO Radio 2 live feed integration", () => {
   });
 
   it("matches songs in adjacent ±1 CET hourly slots and rejects ±2 slot songs", async () => {
-    // At 2026-12-25T00:01:00Z (01:01 CET), current slot is 01:00-02:00 CET.
+    // At 2026-12-25T00:06:00Z (01:06 CET), current slot is 01:00-02:00 CET.
     // -1 slot: 00:00-01:00 (#2000 The Doors)
     // +1 slot: 02:00-03:00 (#1995 Smashing Pumpkins)
     // +2 slot: 03:00-04:00 (#1994 Queen) -> must NOT match
     const prevApp = createApp({
-      now: () => new Date("2026-12-25T00:01:00Z"),
+      now: () => new Date("2026-12-25T00:06:00Z"),
       fetchLiveFeed: vi
         .fn<typeof fetch>()
         .mockResolvedValue(jsonResponse({ artist: "The Doors", title: "Touch Me" })),
@@ -287,7 +287,7 @@ describe("NPO Radio 2 live feed integration", () => {
 
     await env.DB.prepare("DELETE FROM live_cache").run();
     const nextApp = createApp({
-      now: () => new Date("2026-12-25T00:01:00Z"),
+      now: () => new Date("2026-12-25T00:06:00Z"),
       fetchLiveFeed: vi.fn<typeof fetch>().mockResolvedValue(
         jsonResponse({
           nowPlaying: { artist: "Smashing Pumpkins", title: "Disarm" },
@@ -300,7 +300,7 @@ describe("NPO Radio 2 live feed integration", () => {
 
     await env.DB.prepare("DELETE FROM live_cache").run();
     const tooFarApp = createApp({
-      now: () => new Date("2026-12-25T00:01:00Z"),
+      now: () => new Date("2026-12-25T00:06:00Z"),
       fetchLiveFeed: vi
         .fn<typeof fetch>()
         .mockResolvedValue(
@@ -327,7 +327,7 @@ describe("NPO Radio 2 live feed integration", () => {
     );
 
     const app = createApp({
-      now: () => new Date("2026-12-25T00:01:00Z"),
+      now: () => new Date("2026-12-25T00:06:00Z"),
       fetchLiveFeed,
     });
 
@@ -339,15 +339,15 @@ describe("NPO Radio 2 live feed integration", () => {
   });
 
   it("falls back to schedule on non-TOP-2000 items (news/ads) and caches the miss for 15s", async () => {
-    let currentMs = Date.parse("2026-12-25T00:01:00Z");
+    let currentMs = Date.parse("2026-12-25T00:06:00Z");
     const fetchLiveFeed = vi.fn<typeof fetch>().mockResolvedValue(
       jsonResponse({
         data: [
           {
             artist: "NOS Journaal",
             title: "Nieuws van 01:00",
-            startdatetime: "2026-12-25T01:00:00",
-            enddatetime: "2026-12-25T01:03:00",
+            startdatetime: "2026-12-25T01:05:30",
+            enddatetime: "2026-12-25T01:08:00",
           },
         ],
       }),
@@ -387,7 +387,7 @@ describe("NPO Radio 2 live feed integration", () => {
       await env.DB.prepare("DELETE FROM live_cache").run();
       const fetchLiveFeed = vi.fn<typeof fetch>().mockImplementation(impl);
       const app = createApp({
-        now: () => new Date("2026-12-25T00:01:00Z"),
+        now: () => new Date("2026-12-25T00:06:00Z"),
         fetchLiveFeed,
       });
 
@@ -421,7 +421,7 @@ describe("NPO Radio 2 live feed integration", () => {
     expect(postBody.source).toBe("schedule");
 
     const explicitAtRes = await preApp.request(
-      "/api/current?at=2026-12-25T00:01:00Z",
+      "/api/current?at=2026-12-25T00:06:00Z",
       undefined,
       env,
       createExecutionContext(),
@@ -465,7 +465,9 @@ describe("NPO Radio 2 live feed integration", () => {
       await getCurrent(plusTwoApp)
     ).json()) as CurrentSongResponse;
     expect(plusTwoBody.source).toBe("schedule");
-    expect(plusTwoBody.song?.rank).toBe(1998);
+    expect(plusTwoBody.status).toBe("intermission");
+    expect(plusTwoBody.song).toBeNull();
+    expect(plusTwoBody.upcomingSong?.rank).toBe(1998);
   });
 
   it("matches minor typos in live feed artist and title via edit-distance fallback", async () => {
@@ -504,7 +506,7 @@ describe("NPO Radio 2 live feed integration", () => {
     );
 
     const app1 = createApp({
-      now: () => new Date("2026-12-25T00:01:00Z"),
+      now: () => new Date("2026-12-25T00:06:00Z"),
       fetchLiveFeed: fetchWithHeader,
     });
     const body1 = (await (await getCurrent(app1)).json()) as CurrentSongResponse;
@@ -526,7 +528,7 @@ describe("NPO Radio 2 live feed integration", () => {
       }),
     );
     const app2 = createApp({
-      now: () => new Date("2026-12-25T00:01:00Z"),
+      now: () => new Date("2026-12-25T00:06:00Z"),
       fetchLiveFeed: fetchWithoutHeader,
     });
     const body2 = (await (await getCurrent(app2)).json()) as CurrentSongResponse;
@@ -606,8 +608,8 @@ describe("NPO Radio 2 live feed integration", () => {
           {
             artist: "Youp Van 'T Hek",
             title: "#1: Flappie",
-            startdatetime: "2026-12-25T00:01:00",
-            enddatetime: "2026-12-25T00:04:30",
+            startdatetime: "2026-12-25T00:05:30",
+            enddatetime: "2026-12-25T00:09:00",
           },
         ],
         success: true,
@@ -615,7 +617,7 @@ describe("NPO Radio 2 live feed integration", () => {
     );
 
     const app = createApp({
-      now: () => new Date("2026-12-24T23:02:00Z"),
+      now: () => new Date("2026-12-24T23:06:00Z"),
       fetchLiveFeed,
     });
 
