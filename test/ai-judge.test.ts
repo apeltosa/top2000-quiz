@@ -120,12 +120,14 @@ describe("Stage 2 Workers AI lenient judge fallback", () => {
     expect(body).toEqual({
       isCorrect: true,
       pointsAwarded: 2,
+      speedBonus: false,
       officialAnswer: song.answer,
       matchMethod: "ai",
       submittedAt: song.estimatedStartUtc + 20,
       playerTotals: {
         totalPoints: 2,
         correctCount: 1,
+        answeredCount: 1,
         easyCount: 0,
         mediumCount: 1,
         hardCount: 0,

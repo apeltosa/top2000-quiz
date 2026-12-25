@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { MAX_ANSWER_LENGTH } from "../../shared/constants.ts";
+import {
+  MAX_ANSWER_LENGTH,
+  SPEED_BONUS_MULTIPLIER,
+} from "../../shared/constants.ts";
 import type {
   PlayerAttempt,
   SubmitAnswerResponse,
@@ -16,6 +19,7 @@ interface AnswerPanelProps {
   attempt: PlayerAttempt | null;
   officialAnswer?: string;
   isDemo?: boolean;
+  isSpeedBonusActive?: boolean;
   onSubmitted: (
     songRank: number,
     submittedText: string,
@@ -31,6 +35,7 @@ export function AnswerPanel({
   attempt,
   officialAnswer,
   isDemo = false,
+  isSpeedBonusActive = false,
   onSubmitted,
   onRefreshCurrent,
 }: AnswerPanelProps) {
@@ -49,6 +54,7 @@ export function AnswerPanel({
     const methodHint = attempt.isCorrect
       ? (t.answer.matchMethods[attempt.matchMethod] ?? null)
       : null;
+    const showSpeedBonusPill = attempt.isCorrect && attempt.speedBonus;
     const awardedUnit =
       attempt.pointsAwarded === 1 ? t.common.ptSingular : t.common.ptPlural;
 
@@ -98,7 +104,18 @@ export function AnswerPanel({
               ? t.answer.correctBadge(attempt.pointsAwarded, awardedUnit)
               : t.answer.wrongBadge}
           </span>
-          {methodHint && <span className="answer-match-hint">{methodHint}</span>}
+          {(showSpeedBonusPill || methodHint) && (
+            <div className="answer-reveal-pills">
+              {showSpeedBonusPill && (
+                <span className="answer-speed-bonus-pill">
+                  {t.answer.speedBonusPill}
+                </span>
+              )}
+              {methodHint && (
+                <span className="answer-match-hint">{methodHint}</span>
+              )}
+            </div>
+          )}
         </div>
 
         <p className="answer-detail">
@@ -120,7 +137,11 @@ export function AnswerPanel({
     );
   }
 
-  const pointsUnit = points === 1 ? t.common.ptSingular : t.common.ptPlural;
+  const displayedPoints = isSpeedBonusActive
+    ? points * SPEED_BONUS_MULTIPLIER
+    : points;
+  const pointsUnit =
+    displayedPoints === 1 ? t.common.ptSingular : t.common.ptPlural;
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -164,7 +185,9 @@ export function AnswerPanel({
   return (
     <form className="answer-form" onSubmit={(e) => void handleSubmit(e)}>
       <label className="field-label" htmlFor="quiz-answer-input">
-        {t.answer.inputLabel(points, pointsUnit)}
+        {isSpeedBonusActive
+          ? t.answer.inputLabelSpeedBonus(displayedPoints, pointsUnit)
+          : t.answer.inputLabel(displayedPoints, pointsUnit)}
       </label>
       <div className="answer-input-row">
         <input

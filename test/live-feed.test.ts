@@ -533,4 +533,132 @@ describe("NPO Radio 2 live feed integration", () => {
     expect(body2.source).toBe("schedule");
     expect(body2.song?.rank).toBe(1998);
   });
+
+  it("strips leading #<rank> prefixes from NPO countdown titles while preserving rawTitle", async () => {
+    const cases: Array<{
+      artist: string;
+      title: string;
+      startdatetime: string;
+      enddatetime: string;
+      nowIso: string;
+      expectedRank: number;
+    }> = [
+      {
+        artist: "The Doors",
+        title: "#2000: Touch Me",
+        startdatetime: "2026-12-25T00:01:18",
+        enddatetime: "2026-12-25T00:04:28",
+        nowIso: "2026-12-24T23:02:00Z",
+        expectedRank: 2000,
+      },
+      {
+        artist: "Gilbert Becaud",
+        title: "#1999: Nathalie",
+        startdatetime: "2026-12-25T00:05:15",
+        enddatetime: "2026-12-25T00:09:16",
+        nowIso: "2026-12-24T23:06:00Z",
+        expectedRank: 1999,
+      },
+      {
+        artist: "Blue Oyster Cult",
+        title: "#1996: Don't Fear The Reaper",
+        startdatetime: "2026-12-25T00:10:00",
+        enddatetime: "2026-12-25T00:15:00",
+        nowIso: "2026-12-24T23:11:00Z",
+        expectedRank: 1996,
+      },
+    ];
+
+    for (const testCase of cases) {
+      await env.DB.prepare("DELETE FROM live_cache").run();
+      const fetchLiveFeed = vi.fn<typeof fetch>().mockResolvedValue(
+        jsonResponse({
+          data: [
+            {
+              artist: testCase.artist,
+              title: testCase.title,
+              startdatetime: testCase.startdatetime,
+              enddatetime: testCase.enddatetime,
+            },
+          ],
+          success: true,
+        }),
+      );
+
+      const app = createApp({
+        now: () => new Date(testCase.nowIso),
+        fetchLiveFeed,
+      });
+
+      const body = (await (await getCurrent(app)).json()) as CurrentSongResponse;
+      expect(body.source, `${testCase.artist} - ${testCase.title}`).toBe("live");
+      expect(body.song?.rank, `${testCase.artist} - ${testCase.title}`).toBe(
+        testCase.expectedRank,
+      );
+      expect(body.liveMeta?.rawTitle).toBe(testCase.title);
+    }
+  });
+
+  it("does not falsely match non-Top-2000 #<rank> countdown tracks", async () => {
+    const fetchLiveFeed = vi.fn<typeof fetch>().mockResolvedValue(
+      jsonResponse({
+        data: [
+          {
+            artist: "Youp Van 'T Hek",
+            title: "#1: Flappie",
+            startdatetime: "2026-12-25T00:01:00",
+            enddatetime: "2026-12-25T00:04:30",
+          },
+        ],
+        success: true,
+      }),
+    );
+
+    const app = createApp({
+      now: () => new Date("2026-12-24T23:02:00Z"),
+      fetchLiveFeed,
+    });
+
+    const body = (await (await getCurrent(app)).json()) as CurrentSongResponse;
+    expect(body.status).toBe("playing");
+    expect(body.source).toBe("schedule");
+    expect(body.song?.rank).toBe(2000);
+    expect(body.liveMeta).toBeUndefined();
+  });
+
+  it("matches inverted 'Last, First' artist names standalone and in collaborations", async () => {
+    const cases: Array<{ artist: string; title: string; expectedRank: number }> = [
+      { artist: "Becaud, Gilbert", title: "#1999: Nathalie", expectedRank: 1999 },
+      { artist: "Doors, The", title: "#2000: Touch Me", expectedRank: 2000 },
+      { artist: "Arnaert, Geike", title: "Zoutelande", expectedRank: 1997 },
+    ];
+
+    for (const testCase of cases) {
+      await env.DB.prepare("DELETE FROM live_cache").run();
+      const fetchLiveFeed = vi.fn<typeof fetch>().mockResolvedValue(
+        jsonResponse({
+          data: [
+            {
+              artist: testCase.artist,
+              title: testCase.title,
+              startdatetime: "2026-12-25T00:59:00",
+              enddatetime: "2026-12-25T01:04:00",
+            },
+          ],
+          success: true,
+        }),
+      );
+
+      const app = createApp({
+        now: () => new Date("2026-12-25T00:01:00Z"),
+        fetchLiveFeed,
+      });
+
+      const body = (await (await getCurrent(app)).json()) as CurrentSongResponse;
+      expect(body.source, `${testCase.artist} - ${testCase.title}`).toBe("live");
+      expect(body.song?.rank, `${testCase.artist} - ${testCase.title}`).toBe(
+        testCase.expectedRank,
+      );
+    }
+  });
 });

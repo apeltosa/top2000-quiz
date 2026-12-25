@@ -225,8 +225,34 @@ export function normalizeForLiveMatch(raw: string): string {
   return normalizeText(raw);
 }
 
+const COLLAB_NON_COMMA_RE =
+  /(?:\s+(?:feat\.?|featuring|ft\.?|with|vs\.?|&)\s+|\s*\/\s*)/i;
+
+function stripRankPrefix(raw: string): string {
+  const stripped = raw.trim().replace(/^#\d+\s*(?:[:.\-–—]\s*|\s+)/, "").trim();
+  return stripped.length > 0 ? stripped : raw;
+}
+
+function invertCommaArtist(segment: string): string | null {
+  const parts = segment.split(",");
+  if (parts.length !== 2) return null;
+  const first = parts[0]!.trim();
+  const second = parts[1]!.trim();
+  if (!first || !second) return null;
+  return `${second} ${first}`;
+}
+
 function stripParentheticals(raw: string): string {
   return raw.replace(/\([^)]*\)/g, " ").replace(/\[[^\]]*\]/g, " ");
+}
+
+function addArtistPart(unique: Set<string>, part: string): void {
+  if (part.length < 2) return;
+  unique.add(part);
+  const withoutArticle = stripLeadingArticle(part);
+  if (withoutArticle.length >= 2) {
+    unique.add(withoutArticle);
+  }
 }
 
 function extractArtistParts(raw: string): string[] {
@@ -237,12 +263,16 @@ function extractArtistParts(raw: string): string[] {
 
   const unique = new Set<string>();
   for (const part of parts) {
-    unique.add(part);
-    const withoutArticle = stripLeadingArticle(part);
-    if (withoutArticle.length >= 2) {
-      unique.add(withoutArticle);
+    addArtistPart(unique, part);
+  }
+
+  for (const segment of raw.split(COLLAB_NON_COMMA_RE)) {
+    const inverted = invertCommaArtist(segment);
+    if (inverted) {
+      addArtistPart(unique, normalizeForLiveMatch(inverted));
     }
   }
+
   return Array.from(unique);
 }
 
@@ -254,7 +284,8 @@ function matchesFuzzyPair(a: string, b: string): boolean {
 }
 
 function scoreTitleMatch(liveTitle: string, songTitle: string): number {
-  const liveNorm = normalizeForLiveMatch(liveTitle);
+  const cleanedLiveTitle = stripRankPrefix(liveTitle);
+  const liveNorm = normalizeForLiveMatch(cleanedLiveTitle);
   const songNorm = normalizeForLiveMatch(songTitle);
   if (!liveNorm || !songNorm) return 0;
 
@@ -264,7 +295,7 @@ function scoreTitleMatch(liveTitle: string, songTitle: string): number {
   const songNoArticle = stripLeadingArticle(songNorm);
   if (liveNoArticle && liveNoArticle === songNoArticle) return 95;
 
-  const liveCore = normalizeForLiveMatch(stripParentheticals(liveTitle));
+  const liveCore = normalizeForLiveMatch(stripParentheticals(cleanedLiveTitle));
   const songCore = normalizeForLiveMatch(stripParentheticals(songTitle));
   if (liveCore.length >= 2 && liveCore === songCore) return 90;
 
@@ -294,6 +325,20 @@ function scoreArtistMatch(liveArtist: string, songArtist: string): number {
   const liveNoArticle = stripLeadingArticle(liveNorm);
   const songNoArticle = stripLeadingArticle(songNorm);
   if (liveNoArticle && liveNoArticle === songNoArticle) return 95;
+
+  if (!COLLAB_NON_COMMA_RE.test(liveArtist)) {
+    const inverted = invertCommaArtist(liveArtist);
+    if (inverted) {
+      const invertedNorm = normalizeForLiveMatch(inverted);
+      const invertedNoArticle = stripLeadingArticle(invertedNorm);
+      if (
+        invertedNorm === songNorm ||
+        (invertedNoArticle && invertedNoArticle === songNoArticle)
+      ) {
+        return 95;
+      }
+    }
+  }
 
   const liveParts = extractArtistParts(liveArtist);
   const songParts = extractArtistParts(songArtist);
