@@ -16,6 +16,7 @@ export const ANSWER_GRACE_PERIOD_SEC = 15;
 export const SPEED_BONUS_WINDOW_SEC = 15;
 export const SPEED_BONUS_MULTIPLIER = 2;
 export const LIVE_CACHE_TTL_SEC = 15;
+export const LIVE_STICKY_MAX_AGE_SEC = 300;
 
 export const MAX_ANSWER_LENGTH = 300;
 export const MAX_PLAYER_ID_LENGTH = 64;

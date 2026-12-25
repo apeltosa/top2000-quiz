@@ -2,6 +2,7 @@ import {
   CET_OFFSET_SEC,
   HOUR_SECONDS,
   LIVE_CACHE_TTL_SEC,
+  LIVE_STICKY_MAX_AGE_SEC,
 } from "../../shared/constants.ts";
 import { isRecord } from "../../shared/guards.ts";
 import {
@@ -10,9 +11,9 @@ import {
   stripLeadingArticle,
 } from "../../shared/text-normalize.ts";
 import type { LiveFeedStatus, LiveMeta } from "../../shared/types.ts";
-import { errorMessage, logError, logWarn } from "../utils/log.ts";
+import { errorMessage, logError, logInfo, logWarn } from "../utils/log.ts";
 
-export { LIVE_CACHE_TTL_SEC };
+export { LIVE_CACHE_TTL_SEC, LIVE_STICKY_MAX_AGE_SEC };
 
 export const DEFAULT_NPO_LIVE_FEED_URL = "https://www.nporadio2.nl/api/tracks";
 export const LIVE_FETCH_TIMEOUT_MS = 3000;
@@ -20,7 +21,7 @@ export const MAX_LIVE_FEED_BYTES = 512 * 1024;
 
 const SLOT_NEIGHBOR_OFFSET_SEC = HOUR_SECONDS;
 const TRACK_END_GRACE_SEC = 15;
-const MAX_FUTURE_START_SKEW_SEC = 60;
+const MAX_FUTURE_START_SKEW_SEC = 10;
 const MAX_ENDED_AGE_SEC = 120;
 const MAX_OPEN_TRACK_AGE_SEC = 600;
 const LIVE_FUZZY_THRESHOLD = 0.85;
@@ -50,6 +51,7 @@ interface LiveCacheRow {
   raw_artist: string | null;
   raw_title: string | null;
   matched_rank: number | null;
+  matched_at: number | null;
   status: LiveFeedStatus;
 }
 
@@ -394,11 +396,36 @@ function matchLiveTrackToSong(
   return bestSong;
 }
 
+function getEffectiveMatchedAt(row: LiveCacheRow): number | null {
+  return row.matched_at ?? (row.status === "matched" ? row.fetched_at : null);
+}
+
+function canRetainStickyMatch(
+  cached: LiveCacheRow | null,
+  nowSec: number,
+): cached is LiveCacheRow & { matched_rank: number } {
+  if (
+    cached === null ||
+    cached.status !== "matched" ||
+    cached.matched_rank === null
+  ) {
+    return false;
+  }
+  const effectiveMatchedAt = getEffectiveMatchedAt(cached);
+  if (effectiveMatchedAt === null) {
+    return false;
+  }
+  return (
+    nowSec >= effectiveMatchedAt &&
+    nowSec - effectiveMatchedAt <= LIVE_STICKY_MAX_AGE_SEC
+  );
+}
+
 async function readLiveCache(db: D1Database): Promise<LiveCacheRow | null> {
   try {
     return await db
       .prepare(
-        "SELECT id, fetched_at, raw_artist, raw_title, matched_rank, status FROM live_cache WHERE id = 1",
+        "SELECT id, fetched_at, raw_artist, raw_title, matched_rank, matched_at, status FROM live_cache WHERE id = 1",
       )
       .first<LiveCacheRow>();
   } catch (err) {
@@ -428,24 +455,154 @@ export async function isLiveCacheMatchedForSong(
 async function writeLiveCache(
   db: D1Database,
   row: Omit<LiveCacheRow, "id">,
-): Promise<void> {
+): Promise<{ applied: boolean }> {
   try {
-    await db
+    const result = await db
       .prepare(
-        `INSERT OR REPLACE INTO live_cache (id, fetched_at, raw_artist, raw_title, matched_rank, status)
-         VALUES (1, ?1, ?2, ?3, ?4, ?5)`,
+        `INSERT INTO live_cache (id, fetched_at, raw_artist, raw_title, matched_rank, matched_at, status)
+         VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6)
+         ON CONFLICT(id) DO UPDATE SET
+           fetched_at = excluded.fetched_at,
+           raw_artist = CASE
+             WHEN excluded.matched_rank = live_cache.matched_rank
+               AND live_cache.matched_at IS NOT NULL
+               AND (excluded.matched_at IS NULL OR excluded.matched_at < live_cache.matched_at)
+             THEN live_cache.raw_artist
+             ELSE excluded.raw_artist
+           END,
+           raw_title = CASE
+             WHEN excluded.matched_rank = live_cache.matched_rank
+               AND live_cache.matched_at IS NOT NULL
+               AND (excluded.matched_at IS NULL OR excluded.matched_at < live_cache.matched_at)
+             THEN live_cache.raw_title
+             ELSE excluded.raw_title
+           END,
+           matched_rank = excluded.matched_rank,
+           matched_at = CASE
+             WHEN excluded.matched_rank = live_cache.matched_rank
+               AND live_cache.matched_at IS NOT NULL
+               AND excluded.matched_at IS NOT NULL
+             THEN MAX(live_cache.matched_at, excluded.matched_at)
+             ELSE excluded.matched_at
+           END,
+           status = excluded.status
+         WHERE
+           excluded.fetched_at >= live_cache.fetched_at
+           AND (
+             live_cache.matched_rank IS NULL
+             OR COALESCE(live_cache.matched_at, live_cache.fetched_at) + ?7 < excluded.fetched_at
+             OR (
+               excluded.matched_rank IS NOT NULL
+               AND excluded.matched_rank <= live_cache.matched_rank
+             )
+           )`,
       )
       .bind(
         row.fetched_at,
         row.raw_artist,
         row.raw_title,
         row.matched_rank,
+        row.matched_at,
         row.status,
+        LIVE_STICKY_MAX_AGE_SEC,
       )
       .run();
+    return { applied: (result.meta?.changes ?? 0) > 0 };
   } catch (err) {
     logError("live_cache_write_failed", { error: errorMessage(err) });
+    return { applied: true };
   }
+}
+
+async function commitLiveCacheAndResolve(
+  db: D1Database,
+  row: Omit<LiveCacheRow, "id">,
+  resolution: LiveResolution,
+): Promise<LiveResolution> {
+  const { applied } = await writeLiveCache(db, row);
+  if (applied) {
+    return resolution;
+  }
+
+  const latest = await readLiveCache(db);
+  if (latest && latest.status === "matched" && latest.matched_rank !== null) {
+    return {
+      matched: true,
+      rank: latest.matched_rank,
+      liveMeta: {
+        fetchedAt: latest.fetched_at,
+        rawArtist: latest.raw_artist,
+        rawTitle: latest.raw_title,
+        status: latest.status,
+      },
+    };
+  }
+  return resolution;
+}
+
+async function resolveMissWithStickiness(
+  db: D1Database,
+  cached: LiveCacheRow | null,
+  nowSec: number,
+  missStatus: Exclude<LiveFeedStatus, "matched">,
+  rawArtist: string | null,
+  rawTitle: string | null,
+): Promise<LiveResolution> {
+  if (canRetainStickyMatch(cached, nowSec)) {
+    const prevMatchedAt = getEffectiveMatchedAt(cached)!;
+    logInfo("live_feed_sticky_hold", {
+      reason: missStatus,
+      retainedRank: cached.matched_rank,
+      matchedAgeSec: nowSec - prevMatchedAt,
+    });
+    return commitLiveCacheAndResolve(
+      db,
+      {
+        fetched_at: nowSec,
+        raw_artist: cached.raw_artist,
+        raw_title: cached.raw_title,
+        matched_rank: cached.matched_rank,
+        matched_at: prevMatchedAt,
+        status: "matched",
+      },
+      {
+        matched: true,
+        rank: cached.matched_rank,
+        liveMeta: {
+          fetchedAt: nowSec,
+          rawArtist: cached.raw_artist,
+          rawTitle: cached.raw_title,
+          status: "matched",
+        },
+      },
+    );
+  }
+
+  const resolution: LiveResolution =
+    missStatus === "unmatched"
+      ? {
+          matched: false,
+          liveMeta: {
+            fetchedAt: nowSec,
+            rawArtist,
+            rawTitle,
+            status: "unmatched",
+          },
+        }
+      : { matched: false };
+
+  return commitLiveCacheAndResolve(
+    db,
+    {
+      fetched_at: nowSec,
+      raw_artist: rawArtist,
+      raw_title: rawTitle,
+      matched_rank: null,
+      matched_at: null,
+      status: missStatus,
+    },
+    resolution,
+  );
 }
 
 async function readBoundedJson(
@@ -551,38 +708,17 @@ export async function resolveLiveSong(
     });
     if (!res.ok) {
       logWarn("live_feed_http_error", { status: res.status });
-      await writeLiveCache(db, {
-        fetched_at: nowSec,
-        raw_artist: null,
-        raw_title: null,
-        matched_rank: null,
-        status: "error",
-      });
-      return { matched: false };
+      return resolveMissWithStickiness(db, cached, nowSec, "error", null, null);
     }
     payload = await readBoundedJson(res);
   } catch (err) {
     logWarn("live_feed_fetch_failed", { error: errorMessage(err) });
-    await writeLiveCache(db, {
-      fetched_at: nowSec,
-      raw_artist: null,
-      raw_title: null,
-      matched_rank: null,
-      status: "error",
-    });
-    return { matched: false };
+    return resolveMissWithStickiness(db, cached, nowSec, "error", null, null);
   }
 
   const activeTrack = extractActiveTrack(payload, nowSec);
   if (!activeTrack) {
-    await writeLiveCache(db, {
-      fetched_at: nowSec,
-      raw_artist: null,
-      raw_title: null,
-      matched_rank: null,
-      status: "empty",
-    });
-    return { matched: false };
+    return resolveMissWithStickiness(db, cached, nowSec, "empty", null, null);
   }
 
   let matchedSong: CandidateSongRow | null = null;
@@ -591,42 +727,58 @@ export async function resolveLiveSong(
     matchedSong = matchLiveTrackToSong(activeTrack, candidates, nowSec);
   } catch (err) {
     logError("live_feed_match_failed", { error: errorMessage(err) });
-    await writeLiveCache(db, {
-      fetched_at: nowSec,
-      raw_artist: activeTrack.artist,
-      raw_title: activeTrack.title,
-      matched_rank: null,
-      status: "error",
-    });
-    return { matched: false };
+    return resolveMissWithStickiness(
+      db,
+      cached,
+      nowSec,
+      "error",
+      activeTrack.artist,
+      activeTrack.title,
+    );
   }
 
   if (!matchedSong) {
-    await writeLiveCache(db, {
-      fetched_at: nowSec,
-      raw_artist: activeTrack.artist,
-      raw_title: activeTrack.title,
-      matched_rank: null,
-      status: "unmatched",
-    });
-    return {
-      matched: false,
-      liveMeta: {
-        fetchedAt: nowSec,
-        rawArtist: activeTrack.artist,
-        rawTitle: activeTrack.title,
-        status: "unmatched",
-      },
-    };
+    return resolveMissWithStickiness(
+      db,
+      cached,
+      nowSec,
+      "unmatched",
+      activeTrack.artist,
+      activeTrack.title,
+    );
   }
 
-  await writeLiveCache(db, {
-    fetched_at: nowSec,
-    raw_artist: activeTrack.artist,
-    raw_title: activeTrack.title,
-    matched_rank: matchedSong.rank,
-    status: "matched",
-  });
+  if (canRetainStickyMatch(cached, nowSec) && matchedSong.rank > cached.matched_rank) {
+    const prevMatchedAt = getEffectiveMatchedAt(cached)!;
+    logWarn("live_feed_rank_regression_ignored", {
+      previousRank: cached.matched_rank,
+      candidateRank: matchedSong.rank,
+      rawArtist: activeTrack.artist,
+      rawTitle: activeTrack.title,
+      matchedAgeSec: nowSec - prevMatchedAt,
+    });
+    return commitLiveCacheAndResolve(
+      db,
+      {
+        fetched_at: nowSec,
+        raw_artist: cached.raw_artist,
+        raw_title: cached.raw_title,
+        matched_rank: cached.matched_rank,
+        matched_at: prevMatchedAt,
+        status: "matched",
+      },
+      {
+        matched: true,
+        rank: cached.matched_rank,
+        liveMeta: {
+          fetchedAt: nowSec,
+          rawArtist: cached.raw_artist,
+          rawTitle: cached.raw_title,
+          status: "matched",
+        },
+      },
+    );
+  }
 
   const liveMeta: LiveMeta = {
     fetchedAt: nowSec,
@@ -636,9 +788,20 @@ export async function resolveLiveSong(
     ...(activeTrack.imageUrl ? { imageUrl: activeTrack.imageUrl } : {}),
   };
 
-  return {
-    matched: true,
-    rank: matchedSong.rank,
-    liveMeta,
-  };
+  return commitLiveCacheAndResolve(
+    db,
+    {
+      fetched_at: nowSec,
+      raw_artist: activeTrack.artist,
+      raw_title: activeTrack.title,
+      matched_rank: matchedSong.rank,
+      matched_at: nowSec,
+      status: "matched",
+    },
+    {
+      matched: true,
+      rank: matchedSong.rank,
+      liveMeta,
+    },
+  );
 }

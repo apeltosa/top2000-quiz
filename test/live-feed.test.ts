@@ -2,7 +2,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { buildSchedule } from "../src/shared/schedule-builder.ts";
-import type { CurrentSongResponse, RawCsvSong } from "../src/shared/types.ts";
+import { LIVE_STICKY_MAX_AGE_SEC } from "../src/shared/constants.ts";
+import type {
+  CurrentSongResponse,
+  PlayerResponse,
+  RawCsvSong,
+  SubmitAnswerResponse,
+} from "../src/shared/types.ts";
 import { createApp } from "../src/worker/app.ts";
 import { applyTestMigrations, seedSongs } from "./helpers/test-db.ts";
 
@@ -662,5 +668,402 @@ describe("NPO Radio 2 live feed integration", () => {
         testCase.expectedRank,
       );
     }
+  });
+
+  it("sets Cache-Control: no-store on /api/current responses", async () => {
+    const app = createApp({
+      now: () => new Date("2026-12-25T00:06:00Z"),
+      fetchLiveFeed: vi.fn<typeof fetch>().mockResolvedValue(
+        jsonResponse({
+          data: [
+            {
+              artist: "BLØF",
+              title: "Zaterdag",
+              startdatetime: "2026-12-25T01:05:30",
+              enddatetime: "2026-12-25T01:09:30",
+            },
+          ],
+        }),
+      ),
+    });
+
+    const res = await getCurrent(app);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Cache-Control")).toBe("no-store");
+  });
+
+  it("holds the last matched live song across error, empty, and unmatched misses, accepts answers, and expires after LIVE_STICKY_MAX_AGE_SEC", async () => {
+    // At 2026-12-25T00:06:00Z (01:06 CET), schedule is on #1998 while live matches #1996
+    let currentMs = Date.parse("2026-12-25T00:06:00Z");
+    const fetchLiveFeed = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          data: [
+            {
+              artist: "Blue Öyster Cult",
+              title: "Don't Fear The Reaper",
+              startdatetime: "2026-12-25T01:05:30",
+              enddatetime: "2026-12-25T01:10:00",
+            },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(new Response("Service Unavailable", { status: 503 }))
+      .mockResolvedValueOnce(jsonResponse({ data: [] }))
+      .mockResolvedValueOnce(
+        jsonResponse({
+          data: [
+            {
+              artist: "NOS Journaal",
+              title: "Nieuws van 01:00",
+              startdatetime: "2026-12-25T01:07:00",
+              enddatetime: "2026-12-25T01:09:00",
+            },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(new Response("Service Unavailable", { status: 503 }));
+
+    const app = createApp({
+      now: () => new Date(currentMs),
+      fetchLiveFeed,
+    });
+
+    // Initial confirmed live match: #1996
+    const first = (await (await getCurrent(app)).json()) as CurrentSongResponse;
+    expect(first.source).toBe("live");
+    expect(first.song?.rank).toBe(1996);
+
+    // +15s: HTTP 503 error -> holds #1996
+    currentMs += 15_000;
+    const afterError = (await (await getCurrent(app)).json()) as CurrentSongResponse;
+    expect(afterError.source).toBe("live");
+    expect(afterError.song?.rank).toBe(1996);
+
+    // +30s: empty payload -> holds #1996
+    currentMs += 15_000;
+    const afterEmpty = (await (await getCurrent(app)).json()) as CurrentSongResponse;
+    expect(afterEmpty.source).toBe("live");
+    expect(afterEmpty.song?.rank).toBe(1996);
+
+    // +45s: unmatched NOS Journaal -> holds #1996
+    currentMs += 15_000;
+    const unmatchedRes = await getCurrent(app);
+    const unmatchedBody = (await unmatchedRes.json()) as CurrentSongResponse;
+    expect(unmatchedBody.source).toBe("live");
+    expect(unmatchedBody.song?.rank).toBe(1996);
+
+    // Verify POST /api/answers accepts an answer for #1996 during the sticky hold
+    const playerRes = await app.request(
+      "/api/players",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ displayName: "StickyPlayer" }),
+      },
+      env,
+      createExecutionContext(),
+    );
+    expect(playerRes.status).toBe(201);
+    const player = (await playerRes.json()) as PlayerResponse;
+
+    const answerRes = await app.request(
+      "/api/answers",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          playerId: player.id,
+          songRank: 1996,
+          answer: "More cowbell",
+        }),
+      },
+      env,
+      createExecutionContext(),
+    );
+    expect(answerRes.status).toBe(201);
+    const answerBody = (await answerRes.json()) as SubmitAnswerResponse;
+    expect(answerBody.isCorrect).toBe(true);
+
+    // Advance past LIVE_STICKY_MAX_AGE_SEC from the original confirmed match (matched_at was NOT bumped).
+    // At 00:11:01Z (01:11:01 CET), the static schedule is on #1997 (01:09:05-01:12:55 CET).
+    currentMs =
+      Date.parse("2026-12-25T00:06:00Z") + (LIVE_STICKY_MAX_AGE_SEC + 1) * 1000;
+    const expired = (await (await getCurrent(app)).json()) as CurrentSongResponse;
+    expect(expired.source).toBe("schedule");
+    expect(expired.song?.rank).toBe(1997);
+    expect(fetchLiveFeed).toHaveBeenCalledTimes(5);
+  });
+
+  it("ignores backwards countdown rank regressions within sticky window, advances forward immediately, and self-heals after expiry", async () => {
+    let currentMs = Date.parse("2026-12-25T00:06:00Z");
+    const fetchLiveFeed = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          data: [
+            {
+              artist: "Blue Öyster Cult",
+              title: "Don't Fear The Reaper",
+              startdatetime: "2026-12-25T01:05:30",
+              enddatetime: "2026-12-25T01:10:00",
+            },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          data: [
+            {
+              artist: "BLØF",
+              title: "Zaterdag",
+              startdatetime: "2026-12-25T01:05:45",
+              enddatetime: "2026-12-25T01:10:00",
+            },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          data: [
+            {
+              artist: "Smashing Pumpkins",
+              title: "Disarm",
+              startdatetime: "2026-12-25T01:06:15",
+              enddatetime: "2026-12-25T01:10:30",
+            },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          data: [
+            {
+              artist: "BLØF",
+              title: "Zaterdag",
+              startdatetime: "2026-12-25T01:11:00",
+              enddatetime: "2026-12-25T01:15:00",
+            },
+          ],
+        }),
+      );
+
+    const app = createApp({
+      now: () => new Date(currentMs),
+      fetchLiveFeed,
+    });
+
+    // 1. Confirmed match #1996
+    const first = (await (await getCurrent(app)).json()) as CurrentSongResponse;
+    expect(first.source).toBe("live");
+    expect(first.song?.rank).toBe(1996);
+
+    // 2. Regression to #1998 within sticky window -> ignored, holds #1996
+    currentMs += 15_000;
+    const regressed = (await (await getCurrent(app)).json()) as CurrentSongResponse;
+    expect(regressed.source).toBe("live");
+    expect(regressed.song?.rank).toBe(1996);
+
+    // 3. Forward advance to #1995 (1995 < 1996) -> accepted immediately
+    currentMs += 15_000;
+    const advanced = (await (await getCurrent(app)).json()) as CurrentSongResponse;
+    expect(advanced.source).toBe("live");
+    expect(advanced.song?.rank).toBe(1995);
+
+    // 4. After sticky window expires from #1995's matched_at, different rank (#1998) self-heals
+    currentMs += (LIVE_STICKY_MAX_AGE_SEC + 1) * 1000;
+    const healed = (await (await getCurrent(app)).json()) as CurrentSongResponse;
+    expect(healed.source).toBe("live");
+    expect(healed.song?.rank).toBe(1998);
+    expect(fetchLiveFeed).toHaveBeenCalledTimes(4);
+  });
+
+  it("tightens future-start skew to 10s so queued upcoming tracks are not shown early", async () => {
+    // UTC 2026-12-25T00:06:00Z == CET 2026-12-25T01:06:00+01:00
+    const app30s = createApp({
+      now: () => new Date("2026-12-25T00:06:00Z"),
+      fetchLiveFeed: vi.fn<typeof fetch>().mockResolvedValue(
+        jsonResponse({
+          data: [
+            {
+              artist: "BLØF",
+              title: "Zaterdag",
+              startdatetime: "2026-12-25T01:02:00",
+              enddatetime: "2026-12-25T01:06:10",
+            },
+            {
+              artist: "BLØF & Geike Arnaert",
+              title: "Zoutelande",
+              startdatetime: "2026-12-25T01:06:30",
+              enddatetime: "2026-12-25T01:10:00",
+            },
+          ],
+        }),
+      ),
+    });
+
+    const body30s = (await (await getCurrent(app30s)).json()) as CurrentSongResponse;
+    expect(body30s.source).toBe("live");
+    expect(body30s.song?.rank).toBe(1998);
+
+    // Now the upcoming song starts 5s in the future (within 10s skew) -> transitions to #1997
+    await env.DB.prepare("DELETE FROM live_cache").run();
+    const app5s = createApp({
+      now: () => new Date("2026-12-25T00:06:25Z"),
+      fetchLiveFeed: vi.fn<typeof fetch>().mockResolvedValue(
+        jsonResponse({
+          data: [
+            {
+              artist: "BLØF",
+              title: "Zaterdag",
+              startdatetime: "2026-12-25T01:02:00",
+              enddatetime: "2026-12-25T01:06:30",
+            },
+            {
+              artist: "BLØF & Geike Arnaert",
+              title: "Zoutelande",
+              startdatetime: "2026-12-25T01:06:30",
+              enddatetime: "2026-12-25T01:10:00",
+            },
+          ],
+        }),
+      ),
+    });
+
+    const body5s = (await (await getCurrent(app5s)).json()) as CurrentSongResponse;
+    expect(body5s.source).toBe("live");
+    expect(body5s.song?.rank).toBe(1997);
+  });
+
+  it("prevents concurrent stale fetch responses (old rank or error) from overwriting a newer live_cache match", async () => {
+    const baseSec = Math.floor(Date.parse("2026-12-25T00:06:00Z") / 1000);
+
+    // Case 1: Delayed Request A returns old #1998; Request B finishes first with #1996
+    await env.DB.prepare(
+      `INSERT INTO live_cache (id, fetched_at, raw_artist, raw_title, matched_rank, matched_at, status)
+       VALUES (1, ?1, 'BLØF', 'Zaterdag', 1998, ?1, 'matched')`,
+    )
+      .bind(baseSec - 30)
+      .run();
+
+    let releaseDelayed!: () => void;
+    const delayedGate = new Promise<void>((resolve) => {
+      releaseDelayed = resolve;
+    });
+    let callCount = 0;
+
+    const raceFetch1 = vi.fn<typeof fetch>().mockImplementation(async () => {
+      callCount += 1;
+      if (callCount === 1) {
+        await delayedGate;
+        return jsonResponse({
+          data: [
+            {
+              artist: "BLØF",
+              title: "Zaterdag",
+              startdatetime: "2026-12-25T01:05:30",
+              enddatetime: "2026-12-25T01:09:30",
+            },
+          ],
+        });
+      }
+      return jsonResponse({
+        data: [
+          {
+            artist: "Blue Öyster Cult",
+            title: "Don't Fear The Reaper",
+            startdatetime: "2026-12-25T01:05:50",
+            enddatetime: "2026-12-25T01:10:00",
+          },
+        ],
+      });
+    });
+
+    const raceApp1 = createApp({
+      now: () => new Date(baseSec * 1000),
+      fetchLiveFeed: raceFetch1,
+    });
+
+    const reqAPromise = getCurrent(raceApp1);
+    const reqBPromise = getCurrent(raceApp1);
+    const reqBBody = (await (await reqBPromise).json()) as CurrentSongResponse;
+    expect(reqBBody.source).toBe("live");
+    expect(reqBBody.song?.rank).toBe(1996);
+
+    releaseDelayed();
+    const reqABody = (await (await reqAPromise).json()) as CurrentSongResponse;
+    expect(reqABody.source).toBe("live");
+    expect(reqABody.song?.rank).toBe(1996);
+
+    const cacheAfter1 = await env.DB.prepare(
+      "SELECT matched_rank, status FROM live_cache WHERE id = 1",
+    ).first<{ matched_rank: number | null; status: string }>();
+    expect(cacheAfter1).toEqual({ matched_rank: 1996, status: "matched" });
+
+    const followUp1 = (await (
+      await getCurrent(raceApp1)
+    ).json()) as CurrentSongResponse;
+    expect(followUp1.source).toBe("live");
+    expect(followUp1.song?.rank).toBe(1996);
+
+    // Case 2: Delayed Request A fails with HTTP 503; Request B finishes first with #1996
+    await env.DB.prepare(
+      `INSERT OR REPLACE INTO live_cache (id, fetched_at, raw_artist, raw_title, matched_rank, matched_at, status)
+       VALUES (1, ?1, 'BLØF', 'Zaterdag', 1998, ?1, 'matched')`,
+    )
+      .bind(baseSec - 30)
+      .run();
+
+    let releaseDelayedErr!: () => void;
+    const delayedErrGate = new Promise<void>((resolve) => {
+      releaseDelayedErr = resolve;
+    });
+    let errCallCount = 0;
+
+    const raceFetch2 = vi.fn<typeof fetch>().mockImplementation(async () => {
+      errCallCount += 1;
+      if (errCallCount === 1) {
+        await delayedErrGate;
+        return new Response("Service Unavailable", { status: 503 });
+      }
+      return jsonResponse({
+        data: [
+          {
+            artist: "Blue Öyster Cult",
+            title: "Don't Fear The Reaper",
+            startdatetime: "2026-12-25T01:05:50",
+            enddatetime: "2026-12-25T01:10:00",
+          },
+        ],
+      });
+    });
+
+    const raceApp2 = createApp({
+      now: () => new Date(baseSec * 1000),
+      fetchLiveFeed: raceFetch2,
+    });
+
+    const errReqAPromise = getCurrent(raceApp2);
+    const errReqBPromise = getCurrent(raceApp2);
+    const resB2 = await errReqBPromise;
+    expect(((await resB2.json()) as CurrentSongResponse).song?.rank).toBe(1996);
+
+    releaseDelayedErr();
+    const resA2 = await errReqAPromise;
+    const bodyA2 = (await resA2.json()) as CurrentSongResponse;
+    expect(bodyA2.source).toBe("live");
+    expect(bodyA2.song?.rank).toBe(1996);
+
+    const cacheAfter2 = await env.DB.prepare(
+      "SELECT matched_rank, status FROM live_cache WHERE id = 1",
+    ).first<{ matched_rank: number | null; status: string }>();
+    expect(cacheAfter2).toEqual({ matched_rank: 1996, status: "matched" });
+
+    const followUp2 = (await (
+      await getCurrent(raceApp2)
+    ).json()) as CurrentSongResponse;
+    expect(followUp2.source).toBe("live");
+    expect(followUp2.song?.rank).toBe(1996);
   });
 });

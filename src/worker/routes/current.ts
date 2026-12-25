@@ -314,6 +314,8 @@ export function createCurrentRoute(deps: AppDeps = {}) {
   let cachedBounds: { startUtc: number; endUtc: number } | null = null;
 
   route.get("/", async (c) => {
+    c.header("Cache-Control", "no-store");
+
     const parsedDemo = parseDemoParam(c.req.query("demo"));
     if (!parsedDemo.ok) {
       return c.json({ error: parsedDemo.error }, 400);
