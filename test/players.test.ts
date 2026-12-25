@@ -214,5 +214,85 @@ describe("Players API (/api/players)", () => {
       createExecutionContext(),
     );
     expect((await getRes.json()) as PlayerResponse).toEqual(created);
+
+    const history = await env.DB.prepare(
+      `SELECT player_id, old_name, new_name, changed_at
+       FROM player_name_history
+       WHERE player_id = ?1`,
+    )
+      .bind(created.id)
+      .all();
+    expect(history.results).toEqual([]);
+  });
+
+  it("records sequential display name changes in player_name_history and skips no-op saves", async () => {
+    let currentNow = new Date("2026-12-22T12:34:56Z");
+    const app = createApp({ now: () => currentNow });
+
+    const createRes = await app.request(
+      "/api/players",
+      postJson("/api/players", { displayName: "John" }),
+      env,
+      createExecutionContext(),
+    );
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as PlayerResponse;
+
+    currentNow = new Date("2026-12-22T13:00:00Z");
+    const firstRenameRes = await app.request(
+      `/api/players/${created.id}`,
+      patchJson({ displayName: "  Johnny  " }),
+      env,
+      createExecutionContext(),
+    );
+    expect(firstRenameRes.status).toBe(200);
+
+    // Same name (after trim) must not create a history row
+    currentNow = new Date("2026-12-22T13:05:00Z");
+    const noopRes = await app.request(
+      `/api/players/${created.id}`,
+      patchJson({ displayName: "  Johnny  " }),
+      env,
+      createExecutionContext(),
+    );
+    expect(noopRes.status).toBe(200);
+
+    currentNow = new Date("2026-12-22T14:10:00Z");
+    const secondRenameRes = await app.request(
+      `/api/players/${created.id}`,
+      patchJson({ displayName: "John Deacon" }),
+      env,
+      createExecutionContext(),
+    );
+    expect(secondRenameRes.status).toBe(200);
+
+    const history = await env.DB.prepare(
+      `SELECT player_id, old_name, new_name, changed_at
+       FROM player_name_history
+       WHERE player_id = ?1
+       ORDER BY changed_at ASC, id ASC`,
+    )
+      .bind(created.id)
+      .all<{
+        player_id: string;
+        old_name: string;
+        new_name: string;
+        changed_at: number;
+      }>();
+
+    expect(history.results).toEqual([
+      {
+        player_id: created.id,
+        old_name: "John",
+        new_name: "Johnny",
+        changed_at: Math.floor(Date.parse("2026-12-22T13:00:00Z") / 1000),
+      },
+      {
+        player_id: created.id,
+        old_name: "Johnny",
+        new_name: "John Deacon",
+        changed_at: Math.floor(Date.parse("2026-12-22T14:10:00Z") / 1000),
+      },
+    ]);
   });
 });

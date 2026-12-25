@@ -3,6 +3,7 @@ import { MAX_DISPLAY_NAME_LENGTH } from "../../shared/constants.ts";
 import { isRecord } from "../../shared/guards.ts";
 import type { PlayerResponse } from "../../shared/types.ts";
 import type { AppBindings, AppDeps } from "../types.ts";
+import { logInfo } from "../utils/log.ts";
 
 interface PlayerRow {
   id: string;
@@ -127,23 +128,44 @@ export function createPlayersRoute(deps: AppDeps = {}) {
     }
 
     const id = c.req.param("id");
-    const row = await c.env.DB.prepare(
-      `UPDATE players
-       SET display_name = ?1
-       WHERE id = ?2
-       RETURNING id, display_name, created_at`,
-    )
-      .bind(parsed.displayName, id)
-      .first<PlayerRow>();
+    const changedAt = Math.floor(now().getTime() / 1000);
+    const [insertResult, updateResult] = await c.env.DB.batch([
+      c.env.DB.prepare(
+        `INSERT INTO player_name_history (player_id, old_name, new_name, changed_at)
+         SELECT id, display_name, ?2, ?3
+         FROM players
+         WHERE id = ?1 AND display_name != ?2
+         RETURNING old_name`,
+      ).bind(id, parsed.displayName, changedAt),
+      c.env.DB.prepare(
+        `UPDATE players
+         SET display_name = ?2
+         WHERE id = ?1
+         RETURNING id, display_name, created_at`,
+      ).bind(id, parsed.displayName),
+    ]);
 
-    if (!row) {
+    const updatedRow = (updateResult?.results as PlayerRow[] | undefined)?.[0];
+    if (!updatedRow) {
       return c.json(
         { error: "Player not found", code: "PLAYER_NOT_FOUND" },
         404,
       );
     }
 
-    return c.json(toPlayerResponse(row));
+    const insertedRow = (
+      insertResult?.results as Array<{ old_name: string }> | undefined
+    )?.[0];
+    if (insertedRow) {
+      logInfo("player_display_name_changed", {
+        playerId: id,
+        oldName: insertedRow.old_name,
+        newName: updatedRow.display_name,
+        changedAt,
+      });
+    }
+
+    return c.json(toPlayerResponse(updatedRow));
   });
 
   return route;

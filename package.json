@@ -10,9 +10,9 @@
     "typecheck": "tsc --noEmit -p tsconfig.worker.json && tsc --noEmit -p tsconfig.client.json",
     "seed:generate": "node --experimental-strip-types scripts/generate-seed.ts",
     "durations:enrich": "node --experimental-strip-types scripts/enrich-durations.ts",
-    "db:migrate:local": "wrangler d1 migrations apply top2000-quiz-db --local",
-    "db:seed:local": "wrangler d1 execute top2000-quiz-db --local --file=db/seed.sql",
-    "db:seed:translations:local": "wrangler d1 execute top2000-quiz-db --local --file=db/seed-translations.sql"
+    "db:migrate:local": "wrangler d1 migrations apply top2000-quiz-db-v2 --local",
+    "db:seed:local": "wrangler d1 execute top2000-quiz-db-v2 --local --file=db/seed.sql",
+    "db:seed:translations:local": "wrangler d1 execute top2000-quiz-db-v2 --local --file=db/seed-translations.sql"
   },
   "dependencies": {
     "hono": "^5.0.5",
