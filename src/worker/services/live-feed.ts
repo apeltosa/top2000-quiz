@@ -3,6 +3,8 @@ import {
   HOUR_SECONDS,
   LIVE_CACHE_TTL_SEC,
   LIVE_STICKY_MAX_AGE_SEC,
+  MAX_RANK,
+  MIN_RANK,
 } from "../../shared/constants.ts";
 import { isRecord } from "../../shared/guards.ts";
 import {
@@ -224,15 +226,37 @@ export function extractActiveTrack(
  * Explicitly folds `ø`/`Ø` and other non-NFD characters before diacritic stripping.
  */
 export function normalizeForLiveMatch(raw: string): string {
-  return normalizeText(raw);
+  return normalizeText(raw.replace(/(?<=[a-z])!(?=[a-z])/gi, "i"));
+}
+
+function compactNormalized(norm: string): string {
+  return norm.replace(/\s+/g, "");
+}
+
+function compactMatches(a: string, b: string): boolean {
+  const ca = compactNormalized(a);
+  const cb = compactNormalized(b);
+  return ca.length >= 2 && ca === cb;
 }
 
 const COLLAB_NON_COMMA_RE =
   /(?:\s+(?:feat\.?|featuring|ft\.?|with|vs\.?|&)\s+|\s*\/\s*)/i;
 
-function stripRankPrefix(raw: string): string {
-  const stripped = raw.trim().replace(/^#\d+\s*(?:[:.\-–—]\s*|\s+)/, "").trim();
-  return stripped.length > 0 ? stripped : raw;
+function extractRankPrefix(raw: string): { rank: number | null; title: string } {
+  const match = /^#(\d+)\s*(?:[:.\-–—]\s*|\s+)(.+)$/.exec(raw.trim());
+  if (!match) {
+    return { rank: null, title: raw };
+  }
+  const stripped = match[2]!.trim();
+  if (!stripped) {
+    return { rank: null, title: raw };
+  }
+  const parsed = Number.parseInt(match[1]!, 10);
+  const rank =
+    Number.isSafeInteger(parsed) && parsed >= MIN_RANK && parsed <= MAX_RANK
+      ? parsed
+      : null;
+  return { rank, title: stripped };
 }
 
 function invertCommaArtist(segment: string): string | null {
@@ -286,7 +310,7 @@ function matchesFuzzyPair(a: string, b: string): boolean {
 }
 
 function scoreTitleMatch(liveTitle: string, songTitle: string): number {
-  const cleanedLiveTitle = stripRankPrefix(liveTitle);
+  const cleanedLiveTitle = extractRankPrefix(liveTitle).title;
   const liveNorm = normalizeForLiveMatch(cleanedLiveTitle);
   const songNorm = normalizeForLiveMatch(songTitle);
   if (!liveNorm || !songNorm) return 0;
@@ -305,6 +329,15 @@ function scoreTitleMatch(liveTitle: string, songTitle: string): number {
   const songCoreNoArticle = stripLeadingArticle(songCore);
   if (liveCoreNoArticle.length >= 2 && liveCoreNoArticle === songCoreNoArticle) {
     return 85;
+  }
+
+  if (
+    compactMatches(liveNorm, songNorm) ||
+    compactMatches(liveNoArticle, songNoArticle) ||
+    compactMatches(liveCore, songCore) ||
+    compactMatches(liveCoreNoArticle, songCoreNoArticle)
+  ) {
+    return 82;
   }
 
   if (
@@ -342,6 +375,13 @@ function scoreArtistMatch(liveArtist: string, songArtist: string): number {
     }
   }
 
+  if (
+    compactMatches(liveNorm, songNorm) ||
+    compactMatches(liveNoArticle, songNoArticle)
+  ) {
+    return 92;
+  }
+
   const liveParts = extractArtistParts(liveArtist);
   const songParts = extractArtistParts(songArtist);
   if (liveParts.length === 0 || songParts.length === 0) return 0;
@@ -351,6 +391,14 @@ function scoreArtistMatch(liveArtist: string, songArtist: string): number {
   const songPartSet = new Set(songParts);
   for (const part of liveParts) {
     if (songPartSet.has(part)) return 75;
+  }
+
+  const songCompactPartSet = new Set(
+    songParts.map(compactNormalized).filter((part) => part.length >= 2),
+  );
+  for (const part of liveParts) {
+    const compact = compactNormalized(part);
+    if (compact.length >= 2 && songCompactPartSet.has(compact)) return 72;
   }
 
   for (const livePart of liveParts) {
@@ -367,12 +415,15 @@ function matchLiveTrackToSong(
   candidates: CandidateSongRow[],
   nowSec: number,
 ): CandidateSongRow | null {
+  const { rank: prefixedRank, title: cleanedLiveTitle } = extractRankPrefix(
+    track.title,
+  );
   let bestSong: CandidateSongRow | null = null;
   let bestScore = 0;
   let bestDistance = Number.POSITIVE_INFINITY;
 
   for (const candidate of candidates) {
-    const titleScore = scoreTitleMatch(track.title, candidate.title);
+    const titleScore = scoreTitleMatch(cleanedLiveTitle, candidate.title);
     if (titleScore === 0) continue;
 
     const artistScore = scoreArtistMatch(track.artist, candidate.artist);
@@ -380,7 +431,11 @@ function matchLiveTrackToSong(
 
     const inCurrentSlot =
       candidate.slot_start_utc <= nowSec && nowSec < candidate.slot_end_utc;
-    const totalScore = titleScore + artistScore + (inCurrentSlot ? 5 : 0);
+    const totalScore =
+      titleScore +
+      artistScore +
+      (inCurrentSlot ? 5 : 0) +
+      (prefixedRank === candidate.rank ? 10 : 0);
     const distance = Math.abs(candidate.estimated_start_utc - nowSec);
 
     if (
@@ -390,6 +445,17 @@ function matchLiveTrackToSong(
       bestScore = totalScore;
       bestDistance = distance;
       bestSong = candidate;
+    }
+  }
+
+  if (bestSong === null && prefixedRank !== null) {
+    const rankCandidate = candidates.find((c) => c.rank === prefixedRank);
+    if (
+      rankCandidate &&
+      (scoreTitleMatch(cleanedLiveTitle, rankCandidate.title) > 0 ||
+        scoreArtistMatch(track.artist, rankCandidate.artist) > 0)
+    ) {
+      return rankCandidate;
     }
   }
 
@@ -554,6 +620,8 @@ async function resolveMissWithStickiness(
       reason: missStatus,
       retainedRank: cached.matched_rank,
       matchedAgeSec: nowSec - prevMatchedAt,
+      ...(rawArtist !== null ? { rawArtist } : {}),
+      ...(rawTitle !== null ? { rawTitle } : {}),
     });
     return commitLiveCacheAndResolve(
       db,
@@ -576,6 +644,10 @@ async function resolveMissWithStickiness(
         },
       },
     );
+  }
+
+  if (missStatus === "unmatched") {
+    logWarn("live_feed_unmatched", { rawArtist, rawTitle });
   }
 
   const resolution: LiveResolution =

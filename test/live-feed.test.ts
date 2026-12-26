@@ -634,6 +634,33 @@ describe("NPO Radio 2 live feed integration", () => {
     expect(body.liveMeta).toBeUndefined();
   });
 
+  it("does not match a #<rank> prefix when neither artist nor title corroborates the candidate song", async () => {
+    const fetchLiveFeed = vi.fn<typeof fetch>().mockResolvedValue(
+      jsonResponse({
+        data: [
+          {
+            artist: "Youp Van 'T Hek",
+            title: "#2000: Flappie",
+            startdatetime: "2026-12-25T00:05:30",
+            enddatetime: "2026-12-25T00:09:00",
+          },
+        ],
+        success: true,
+      }),
+    );
+
+    const app = createApp({
+      now: () => new Date("2026-12-24T23:06:00Z"),
+      fetchLiveFeed,
+    });
+
+    const body = (await (await getCurrent(app)).json()) as CurrentSongResponse;
+    expect(body.status).toBe("playing");
+    expect(body.source).toBe("schedule");
+    expect(body.song?.rank).toBe(2000);
+    expect(body.liveMeta).toBeUndefined();
+  });
+
   it("matches inverted 'Last, First' artist names standalone and in collaborations", async () => {
     const cases: Array<{ artist: string; title: string; expectedRank: number }> = [
       { artist: "Becaud, Gilbert", title: "#1999: Nathalie", expectedRank: 1999 },
@@ -1065,5 +1092,194 @@ describe("NPO Radio 2 live feed integration", () => {
     ).json()) as CurrentSongResponse;
     expect(followUp2.source).toBe("live");
     expect(followUp2.song?.rank).toBe(1996);
+  });
+});
+
+const REGRESSION_SONGS: RawCsvSong[] = [
+  {
+    rank: 1532,
+    artist: "One Direction",
+    title: "Best Song Ever",
+    year: 2013,
+    dateCet: "2026-12-26",
+    timeSlotCet: "12:00-13:00",
+    dateEet: "2026-12-26",
+    timeSlotEet: "13:00-14:00",
+    difficulty: "Easy",
+    question: "Which documentary concert film was promoted with Best Song Ever?",
+    answer: "This Is Us",
+  },
+  {
+    rank: 1531,
+    artist: "Kanye West & Jay-Z",
+    title: "..In Paris",
+    year: 2011,
+    dateCet: "2026-12-26",
+    timeSlotCet: "12:00-13:00",
+    dateEet: "2026-12-26",
+    timeSlotEet: "13:00-14:00",
+    difficulty: "Medium",
+    question: "On which 2011 collaborative album does this track appear?",
+    answer: "Watch the Throne",
+  },
+  {
+    rank: 1535,
+    artist: "2Pac",
+    title: "Dear Mama",
+    year: 1995,
+    dateCet: "2026-12-26",
+    timeSlotCet: "12:00-13:00",
+    dateEet: "2026-12-26",
+    timeSlotEet: "13:00-14:00",
+    difficulty: "Medium",
+    question: "What was the name of Tupac Shakur's mother?",
+    answer: "Afeni Shakur",
+  },
+  {
+    rank: 1125,
+    artist: "2Pac ft. Dr. Dre",
+    title: "California Love",
+    year: 1995,
+    dateCet: "2026-12-26",
+    timeSlotCet: "12:00-13:00",
+    dateEet: "2026-12-26",
+    timeSlotEet: "13:00-14:00",
+    difficulty: "Easy",
+    question: "Which US state is celebrated in California Love?",
+    answer: "California",
+  },
+  {
+    rank: 953,
+    artist: "P!nk",
+    title: "Try",
+    year: 2012,
+    dateCet: "2026-12-26",
+    timeSlotCet: "12:00-13:00",
+    dateEet: "2026-12-26",
+    timeSlotEet: "13:00-14:00",
+    difficulty: "Easy",
+    question: "On which P!nk studio album does Try appear?",
+    answer: "The Truth About Love",
+  },
+  {
+    rank: 262,
+    artist: "A-ha",
+    title: "Take On Me",
+    year: 1984,
+    dateCet: "2026-12-26",
+    timeSlotCet: "12:00-13:00",
+    dateEet: "2026-12-26",
+    timeSlotEet: "13:00-14:00",
+    difficulty: "Easy",
+    question: "Which country is A-ha from?",
+    answer: "Norway",
+  },
+  {
+    rank: 1357,
+    artist: "ABBA",
+    title: "S.O.S.",
+    year: 1975,
+    dateCet: "2026-12-26",
+    timeSlotCet: "12:00-13:00",
+    dateEet: "2026-12-26",
+    timeSlotEet: "13:00-14:00",
+    difficulty: "Easy",
+    question: "Which country is ABBA from?",
+    answer: "Sweden",
+  },
+];
+
+describe("Live feed censored title and compact/stylized artist regressions", () => {
+  beforeEach(async () => {
+    await applyTestMigrations(env.DB);
+    await env.DB.prepare("DELETE FROM live_cache").run();
+    await seedSongs(buildSchedule(REGRESSION_SONGS), env.DB);
+  });
+
+  it("advances immediately via corroborated #<rank> prefix when live title diverges from censored DB title", async () => {
+    let currentMs = Date.parse("2026-12-26T11:24:00Z");
+    const fetchLiveFeed = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          data: [
+            {
+              artist: "One Direction",
+              title: "#1532: Best Song Ever",
+              startdatetime: "2026-12-26T12:23:50",
+              enddatetime: "2026-12-26T12:27:08",
+            },
+          ],
+          success: true,
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          data: [
+            {
+              artist: "Jay Z & Kanye West",
+              title: "#1531: Niggas In Paris",
+              startdatetime: "2026-12-26T12:24:10",
+              enddatetime: "2026-12-26T12:27:40",
+            },
+          ],
+          success: true,
+        }),
+      );
+
+    const app = createApp({
+      now: () => new Date(currentMs),
+      fetchLiveFeed,
+    });
+
+    const first = (await (await getCurrent(app)).json()) as CurrentSongResponse;
+    expect(first.source).toBe("live");
+    expect(first.song?.rank).toBe(1532);
+
+    currentMs += 15_000;
+    const second = (await (await getCurrent(app)).json()) as CurrentSongResponse;
+    expect(second.source).toBe("live");
+    expect(second.song?.rank).toBe(1531);
+    expect(second.liveMeta?.rawArtist).toBe("Jay Z & Kanye West");
+    expect(second.liveMeta?.rawTitle).toBe("#1531: Niggas In Paris");
+  });
+
+  it("matches spaceless/punctuated and stylized artist/title variants even without #<rank> prefix", async () => {
+    const cases: Array<{ artist: string; title: string; expectedRank: number }> = [
+      { artist: "2 Pac", title: "#1535: Dear Mama", expectedRank: 1535 },
+      { artist: "2 Pac", title: "Dear Mama", expectedRank: 1535 },
+      { artist: "2 Pac", title: "California Love", expectedRank: 1125 },
+      { artist: "Pink", title: "Try", expectedRank: 953 },
+      { artist: "Aha", title: "Take On Me", expectedRank: 262 },
+      { artist: "ABBA", title: "SOS", expectedRank: 1357 },
+    ];
+
+    for (const testCase of cases) {
+      await env.DB.prepare("DELETE FROM live_cache").run();
+      const fetchLiveFeed = vi.fn<typeof fetch>().mockResolvedValue(
+        jsonResponse({
+          data: [
+            {
+              artist: testCase.artist,
+              title: testCase.title,
+              startdatetime: "2026-12-26T12:23:50",
+              enddatetime: "2026-12-26T12:27:40",
+            },
+          ],
+          success: true,
+        }),
+      );
+
+      const app = createApp({
+        now: () => new Date("2026-12-26T11:24:00Z"),
+        fetchLiveFeed,
+      });
+
+      const body = (await (await getCurrent(app)).json()) as CurrentSongResponse;
+      expect(body.source, `${testCase.artist} - ${testCase.title}`).toBe("live");
+      expect(body.song?.rank, `${testCase.artist} - ${testCase.title}`).toBe(
+        testCase.expectedRank,
+      );
+    }
   });
 });
