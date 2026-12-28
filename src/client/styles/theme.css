@@ -3583,17 +3583,6 @@ body.final-day-mode {
   border-color: rgba(255, 242, 194, 0.48);
 }
 
-.app-header-final-day .header-corner-banner {
-  background: linear-gradient(180deg, #fff0be 0%, #e8be62 54%, #c89b3c 100%);
-  border-top-color: rgba(255, 252, 236, 0.9);
-  border-bottom-color: rgba(94, 24, 44, 0.48);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 252, 236, 0.85),
-    inset 0 -1px 0 rgba(94, 24, 44, 0.35),
-    0 3px 12px rgba(58, 18, 32, 0.42);
-  color: #3a1220;
-}
-
 .finale-starbursts {
   position: absolute;
   inset: 0;

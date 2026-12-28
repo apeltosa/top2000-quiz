@@ -9,6 +9,7 @@ describe("isLessBoringBannerVisible", () => {
         status: "pre_broadcast",
         songRank: null,
         upcomingSongRank: 2000,
+        isFinalDayUi: false,
       }),
     ).toBe(false);
     expect(
@@ -16,6 +17,7 @@ describe("isLessBoringBannerVisible", () => {
         status: "pre_broadcast",
         songRank: 900,
         upcomingSongRank: 900,
+        isFinalDayUi: false,
       }),
     ).toBe(false);
   });
@@ -26,6 +28,7 @@ describe("isLessBoringBannerVisible", () => {
         status: "playing",
         songRank: 2000,
         upcomingSongRank: 1999,
+        isFinalDayUi: false,
       }),
     ).toBe(false);
     expect(
@@ -33,6 +36,7 @@ describe("isLessBoringBannerVisible", () => {
         status: "playing",
         songRank: 1000,
         upcomingSongRank: 999,
+        isFinalDayUi: false,
       }),
     ).toBe(false);
     expect(
@@ -40,6 +44,7 @@ describe("isLessBoringBannerVisible", () => {
         status: "playing",
         songRank: 901,
         upcomingSongRank: 900,
+        isFinalDayUi: false,
       }),
     ).toBe(false);
     expect(
@@ -47,6 +52,7 @@ describe("isLessBoringBannerVisible", () => {
         status: "playing",
         songRank: null,
         upcomingSongRank: 899,
+        isFinalDayUi: false,
       }),
     ).toBe(false);
     expect(
@@ -54,6 +60,7 @@ describe("isLessBoringBannerVisible", () => {
         status: "playing",
         songRank: 0,
         upcomingSongRank: null,
+        isFinalDayUi: false,
       }),
     ).toBe(false);
     expect(
@@ -61,6 +68,7 @@ describe("isLessBoringBannerVisible", () => {
         status: "playing",
         songRank: -1,
         upcomingSongRank: null,
+        isFinalDayUi: false,
       }),
     ).toBe(false);
   });
@@ -71,6 +79,7 @@ describe("isLessBoringBannerVisible", () => {
         status: "playing",
         songRank: 900,
         upcomingSongRank: 899,
+        isFinalDayUi: false,
       }),
     ).toBe(true);
     expect(
@@ -78,6 +87,7 @@ describe("isLessBoringBannerVisible", () => {
         status: "playing",
         songRank: 899,
         upcomingSongRank: 898,
+        isFinalDayUi: false,
       }),
     ).toBe(true);
     expect(
@@ -85,6 +95,7 @@ describe("isLessBoringBannerVisible", () => {
         status: "playing",
         songRank: 500,
         upcomingSongRank: 499,
+        isFinalDayUi: false,
       }),
     ).toBe(true);
     expect(
@@ -92,6 +103,7 @@ describe("isLessBoringBannerVisible", () => {
         status: "playing",
         songRank: 1,
         upcomingSongRank: null,
+        isFinalDayUi: false,
       }),
     ).toBe(true);
   });
@@ -102,6 +114,7 @@ describe("isLessBoringBannerVisible", () => {
         status: "intermission",
         songRank: null,
         upcomingSongRank: 2000,
+        isFinalDayUi: false,
       }),
     ).toBe(false);
     expect(
@@ -109,6 +122,7 @@ describe("isLessBoringBannerVisible", () => {
         status: "intermission",
         songRank: null,
         upcomingSongRank: 901,
+        isFinalDayUi: false,
       }),
     ).toBe(false);
     expect(
@@ -116,6 +130,7 @@ describe("isLessBoringBannerVisible", () => {
         status: "intermission",
         songRank: null,
         upcomingSongRank: 900,
+        isFinalDayUi: false,
       }),
     ).toBe(false);
   });
@@ -126,6 +141,7 @@ describe("isLessBoringBannerVisible", () => {
         status: "intermission",
         songRank: null,
         upcomingSongRank: 899,
+        isFinalDayUi: false,
       }),
     ).toBe(true);
     expect(
@@ -133,6 +149,7 @@ describe("isLessBoringBannerVisible", () => {
         status: "intermission",
         songRank: null,
         upcomingSongRank: 1,
+        isFinalDayUi: false,
       }),
     ).toBe(true);
     expect(
@@ -140,6 +157,7 @@ describe("isLessBoringBannerVisible", () => {
         status: "intermission",
         songRank: null,
         upcomingSongRank: null,
+        isFinalDayUi: false,
       }),
     ).toBe(true);
   });
@@ -150,6 +168,7 @@ describe("isLessBoringBannerVisible", () => {
         status: "post_broadcast",
         songRank: null,
         upcomingSongRank: null,
+        isFinalDayUi: false,
       }),
     ).toBe(false);
     expect(
@@ -157,6 +176,58 @@ describe("isLessBoringBannerVisible", () => {
         status: "post_broadcast",
         songRank: 1,
         upcomingSongRank: null,
+        isFinalDayUi: false,
+      }),
+    ).toBe(false);
+  });
+
+  it("returns false whenever the Final Day UI is active", () => {
+    expect(
+      isLessBoringBannerVisible({
+        status: "playing",
+        songRank: 900,
+        upcomingSongRank: 899,
+        isFinalDayUi: true,
+      }),
+    ).toBe(false);
+    expect(
+      isLessBoringBannerVisible({
+        status: "playing",
+        songRank: 500,
+        upcomingSongRank: 499,
+        isFinalDayUi: true,
+      }),
+    ).toBe(false);
+    expect(
+      isLessBoringBannerVisible({
+        status: "playing",
+        songRank: 1,
+        upcomingSongRank: null,
+        isFinalDayUi: true,
+      }),
+    ).toBe(false);
+    expect(
+      isLessBoringBannerVisible({
+        status: "intermission",
+        songRank: null,
+        upcomingSongRank: 899,
+        isFinalDayUi: true,
+      }),
+    ).toBe(false);
+    expect(
+      isLessBoringBannerVisible({
+        status: "intermission",
+        songRank: null,
+        upcomingSongRank: 1,
+        isFinalDayUi: true,
+      }),
+    ).toBe(false);
+    expect(
+      isLessBoringBannerVisible({
+        status: "intermission",
+        songRank: null,
+        upcomingSongRank: null,
+        isFinalDayUi: true,
       }),
     ).toBe(false);
   });

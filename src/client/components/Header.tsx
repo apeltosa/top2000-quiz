@@ -106,7 +106,7 @@ export function Header({
     >
       <CornerFlourishes variant="gold" />
       {isDoublePointsDay && <FinaleStarbursts />}
-      {showLessBoringBanner && (
+      {showLessBoringBanner && !isDoublePointsDay && (
         <div className="header-corner-banner" role="note">
           <span className="header-corner-banner-text">
             {t.header.lessBoringBanner}

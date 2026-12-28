@@ -613,6 +613,7 @@ export function App() {
           status: activeData.status,
           songRank: activeData.song?.rank ?? null,
           upcomingSongRank: activeData.upcomingSong?.rank ?? null,
+          isFinalDayUi,
         }
       : null,
   );

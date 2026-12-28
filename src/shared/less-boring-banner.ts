@@ -5,12 +5,13 @@ export interface LessBoringBannerState {
   status: BroadcastStatus;
   songRank: number | null;
   upcomingSongRank: number | null;
+  isFinalDayUi: boolean;
 }
 
 export function isLessBoringBannerVisible(
   state: LessBoringBannerState | null,
 ): boolean {
-  if (state === null) {
+  if (state === null || state.isFinalDayUi) {
     return false;
   }
 
