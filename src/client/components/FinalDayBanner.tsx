@@ -35,7 +35,6 @@ export function FinalDayBanner({
           ✦
         </span>
       </h2>
-      <p className="final-day-banner-copy">{t.finalDay.bannerCopy}</p>
 
       <div className="final-day-chips">
         <span className="final-day-chip final-day-chip-easy">

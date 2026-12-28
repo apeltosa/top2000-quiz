@@ -80,7 +80,6 @@ export interface Translations {
     bannerAriaLabel: string;
     bannerKicker: string;
     bannerTitle: string;
-    bannerCopy: string;
     countdownLabel: (time: string) => string;
     previewWindowNote: string;
     chipSpeed: string;
@@ -371,8 +370,6 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       bannerAriaLabel: "Final day double points announcement",
       bannerKicker: "Oudejaarsdag · Grand Finale",
       bannerTitle: "Double Points Day!",
-      bannerCopy:
-        "Every correct answer earns double points (2 / 4 / 6 pts) — and the 2× speed bonus doubles that to 4 / 8 / 12 pts — until midnight in the Netherlands!",
       countdownLabel: (time) => `Ends at midnight CET · ${time} left`,
       previewWindowNote: "Active Dec 31 · 00:00–00:00 CET (Preview)",
       chipSpeed: "2× Speed Bonus",
@@ -699,8 +696,6 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       bannerAriaLabel: "Aankondiging dubbele punten finaledag",
       bannerKicker: "Oudejaarsdag · Grote Finale",
       bannerTitle: "Dubbele Punten Dag!",
-      bannerCopy:
-        "Elk goed antwoord levert dubbele punten op (2 / 4 / 6 ptn) — en de 2× snelheidsbonus verdubbelt dat naar 4 / 8 / 12 ptn — tot middernacht in Nederland!",
       countdownLabel: (time) => `Tot middernacht CET · nog ${time}`,
       previewWindowNote: "Actief op 31 dec · 00:00–00:00 CET (Voorbeeld)",
       chipSpeed: "2× Snelheidsbonus",

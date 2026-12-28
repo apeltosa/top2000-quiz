@@ -3715,22 +3715,12 @@ body.final-day-mode {
   font-size: 0.9em;
 }
 
-.final-day-banner-copy {
-  margin: 6px auto 12px;
-  max-width: 520px;
-  font-family: var(--font-body);
-  font-size: 0.92rem;
-  font-weight: 600;
-  line-height: 1.44;
-  color: #3f221d;
-}
-
 .final-day-chips {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
   gap: 6px;
-  margin-bottom: 12px;
+  margin: 10px 0 12px;
 }
 
 .final-day-chip {
@@ -3945,10 +3935,6 @@ body.final-day-mode {
 
   .final-day-banner {
     padding: 16px 14px 14px;
-  }
-
-  .final-day-banner-copy {
-    font-size: 0.85rem;
   }
 
   .final-day-countdown-pill {
