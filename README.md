@@ -11,7 +11,7 @@ A mobile-friendly, real-time trivia web app for family and friends across time z
 - **Scoring & Speed Bonus**: Easy = **1 pt**, Medium = **2 pts**, Hard = **3 pts**. Answering a live question correctly within **15 seconds** of first viewing it earns a **2× speed bonus**. On the **Final Day** (December 31, 00:00–00:00 CET in the Netherlands), initial points are doubled (**2 / 4 / 6 pts**), and the **2× speed bonus** doubles that to **4 / 8 / 12 pts**. Submissions stay open while the song plays plus a **15-second grace period**.
 - **Leaderboard & Player Sessions**: Live leaderboard ranked by total points, correct count, and tie-breakers (last correct timestamp, then account creation time). Browser `localStorage` session persistence, editable display names (changes recorded in `player_name_history`), and session recovery via `?restore=<playerId>`.
 - **Bilingual UI (EN / NL)**: Switch between English and Dutch for UI copy as well as trivia questions and answers.
-- **Preview / Demo Mode & Time Simulation**: Test any song (`?demo=1&rank=2000`) with isolated demo scores, or simulate any broadcast timestamp (`?at=<epoch-or-ISO>`).
+- **Preview / Demo Mode & Time Simulation**: Test any song (`/preview` or `?demo=1&rank=2000`) with isolated demo scores, or simulate any broadcast timestamp (`?at=<epoch-or-ISO>`). Once the broadcast starts, the Preview Mode UI buttons are hidden and Preview Mode is only accessible via URL.
 
 ## Tech Stack
 
@@ -78,8 +78,8 @@ npm run dev
 
 ## URL Parameters
 
-- `?demo=1&rank=<1-2000>` — Preview mode for a specific Top 2000 rank (isolated from the live leaderboard).
-- `?demo=1&finalDay=1` — Open Preview mode with the Final Day double points UI and 2× demo scoring enabled (also toggleable via the **Final Day 2×** button in the Preview bar).
+- `/preview` (or `?demo=1` / `?preview=1`) — Open Preview mode directly (isolated from the live leaderboard). Supports optional `&rank=<1-2000>` and `&finalDay=1`. The **Preview Mode** UI buttons are only shown before the broadcast starts; once live, use this URL to enter Preview mode.
+- `/preview?finalDay=1` or `?demo=1&finalDay=1` — Open Preview mode with the Final Day double points UI and 2× demo scoring enabled (also toggleable via the **Final Day 2×** button in the Preview bar).
 - `?at=<unix-sec-or-ISO-date>` — Override broadcast time for schedule testing (e.g. `?at=2026-12-31T17:00:00Z` — 18:00 CET — to preview the live Final Day UI with midnight CET countdown).
 - `?restore=<playerId>` — Restore an existing player session on another device or browser.
 - `?wrapupPreview=<token>` — Privately preview the post-broadcast Quiz Wrap-Up slideshow before the broadcast ends (validated server-side against the `WRAPUP_PREVIEW_TOKEN` Worker secret; stripped from the URL on load).

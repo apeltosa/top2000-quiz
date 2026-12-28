@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ANSWER_GRACE_PERIOD_SEC, MAX_RANK, MIN_RANK } from "../shared/constants.ts";
+import { ANSWER_GRACE_PERIOD_SEC } from "../shared/constants.ts";
 import { isDoublePointsTime } from "../shared/double-points.ts";
+import {
+  buildUrlWithoutPreview,
+  clampPreviewRank,
+  isPreviewUiButtonVisible,
+  parsePreviewLocation,
+} from "../shared/preview-mode.ts";
 import type {
   CurrentSongResponse,
   Difficulty,
@@ -91,30 +97,8 @@ function readQueryRestore(): string | null {
   }
 }
 
-function clampRank(rank: number): number {
-  return Math.max(MIN_RANK, Math.min(MAX_RANK, Math.round(rank)));
-}
-
-function readInitialPreview(): {
-  enabled: boolean;
-  rank: number;
-  finalDay: boolean;
-} {
-  try {
-    const params = new URLSearchParams(window.location.search);
-    const enabled = params.get("demo") === "1";
-    const finalDay = params.get("finalDay") === "1";
-    const rawRank = params.get("rank");
-    if (rawRank && /^\d+$/.test(rawRank.trim())) {
-      const parsed = Number(rawRank.trim());
-      if (Number.isSafeInteger(parsed)) {
-        return { enabled, rank: clampRank(parsed), finalDay };
-      }
-    }
-    return { enabled, rank: MAX_RANK, finalDay };
-  } catch {
-    return { enabled: false, rank: MAX_RANK, finalDay: false };
-  }
+function readInitialPreview() {
+  return parsePreviewLocation(window.location);
 }
 
 export function App() {
@@ -347,6 +331,15 @@ export function App() {
     setError(null);
     setPreviewLoading(false);
     setIsPreviewMode(false);
+    try {
+      window.history.replaceState(
+        null,
+        "",
+        buildUrlWithoutPreview(window.location),
+      );
+    } catch {
+      // Ignore history restrictions
+    }
   }, []);
 
   const handleTogglePreview = useCallback(() => {
@@ -358,7 +351,7 @@ export function App() {
   }, [isPreviewMode, handleEnterPreview, handleExitPreview]);
 
   const handleJumpToRank = useCallback((nextRank: number) => {
-    setPreviewRank(clampRank(nextRank));
+    setPreviewRank(clampPreviewRank(nextRank));
   }, []);
 
   const handleDismissCelebration = useCallback(() => {
@@ -594,6 +587,17 @@ export function App() {
     (isPreviewMode ? data.source === "preview" : data.source !== "preview")
       ? data
       : null;
+  const canEnterPreviewFromUi =
+    !isPreviewMode &&
+    isPreviewUiButtonVisible(
+      activeData
+        ? {
+            status: activeData.status,
+            broadcastStartUtc: activeData.broadcastStartUtc,
+            nowUtcSec,
+          }
+        : null,
+    );
   const isLiveDoublePointsDay =
     activeData !== null &&
     activeData.status !== "post_broadcast" &&
@@ -662,7 +666,11 @@ export function App() {
           player={player}
           onPlayerUpdated={handlePlayerUpdated}
           isPreviewMode={isPreviewMode}
-          onTogglePreview={handleTogglePreview}
+          onTogglePreview={
+            isPreviewMode || canEnterPreviewFromUi
+              ? handleTogglePreview
+              : undefined
+          }
           isDoublePointsDay={isFinalDayUi}
         />
 
@@ -739,7 +747,9 @@ export function App() {
               nextEventUtc={activeData.nextEventUtc}
               upcomingSong={activeData.upcomingSong}
               isDoublePointsDay={isFinalDayUi}
-              onEnterPreview={handleEnterPreview}
+              onEnterPreview={
+                canEnterPreviewFromUi ? handleEnterPreview : undefined
+              }
               onOpenWrapup={
                 wrapupData && !wrapupData.isPreview ? handleOpenWrapup : undefined
               }
