@@ -88,6 +88,7 @@ export interface Translations {
     postSectionLabel: string;
     postHeading: string;
     postCopy: string;
+    watchWrapupButton: string;
   };
   song: {
     sectionLabel: string;
@@ -162,6 +163,85 @@ export interface Translations {
       speedBonus?: boolean,
     ) => string;
     hint: string;
+  };
+  wrapup: {
+    dialogAriaLabel: string;
+    progressAriaLabel: string;
+    jumpToSlideAria: (index: number, total: number) => string;
+    pause: string;
+    play: string;
+    close: string;
+    prev: string;
+    next: string;
+    holdHint: string;
+    previewBadge: string;
+    previewSources: {
+      live: string;
+      demo: string;
+      mock: string;
+    };
+    previewSourceGroupAria: string;
+    intro: {
+      kicker: string;
+      title: string;
+      subtitle: string;
+      statPlayers: string;
+      statAnswers: string;
+      statCorrect: string;
+      statSpeedBonuses: string;
+    };
+    podium: {
+      kickers: Record<1 | 2 | 3, string>;
+      titles: Record<1 | 2 | 3, string>;
+      youBadge: string;
+      correctOfTotal: (correct: number, total: number) => string;
+      nameJourneyHeading: string;
+      originalNameBadge: string;
+      unchangedNameNote: string;
+      currentNameBadge: string;
+    };
+    awards: {
+      unclaimed: string;
+      tieLabel: string;
+      fastestDraw: {
+        kicker: string;
+        title: string;
+        subtitle: string;
+        stat: (count: number) => string;
+      };
+      sharpShooter: {
+        kicker: string;
+        title: string;
+        subtitle: string;
+        stat: (wrongCount: number) => string;
+        accuracy: (correct: number, total: number) => string;
+        thresholdNote: (minAnswers: number) => string;
+      };
+      trueGrit: {
+        kicker: string;
+        title: string;
+        subtitle: string;
+        stat: (count: number) => string;
+        correctNote: (correct: number) => string;
+      };
+      stormTrooper: {
+        kicker: string;
+        title: string;
+        subtitle: string;
+        stat: (count: number) => string;
+        examplesHeading: string;
+        songRankTag: (rank: number) => string;
+      };
+    };
+    summary: {
+      kicker: string;
+      title: string;
+      subtitle: string;
+      championLabel: string;
+      replay: string;
+      viewLeaderboard: string;
+      close: string;
+    };
   };
   errors: {
     ALREADY_SUBMITTED: string;
@@ -279,6 +359,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       postHeading: "Gelukkig Nieuwjaar!",
       postCopy:
         "The 2026 NPO Radio 2 Top 2000 broadcast has concluded. Thanks for playing together across time zones — see you next December!",
+      watchWrapupButton: "Watch 2026 Quiz Wrap-Up",
     },
     song: {
       sectionLabel: "Active song trivia",
@@ -368,6 +449,94 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       ariaLabel: (points, pointsWord, difficultyLabel, speedBonus) =>
         `Correct! You earned ${points} ${pointsWord}${difficultyLabel ? `, ${difficultyLabel} difficulty` : ""}${speedBonus ? ", 2× Speed Bonus" : ""}. Tap or press Escape to dismiss.`,
       hint: "Tap or press Esc to continue",
+    },
+    wrapup: {
+      dialogAriaLabel: "2026 Top 2000 Quiz Wrap-Up",
+      progressAriaLabel: "Slideshow progress",
+      jumpToSlideAria: (index, total) => `Go to slide ${index} of ${total}`,
+      pause: "Pause",
+      play: "Play",
+      close: "Close wrap-up",
+      prev: "Previous",
+      next: "Next",
+      holdHint: "Hold to pause · Tap sides to navigate",
+      previewBadge: "Preview Only — hidden from players",
+      previewSources: {
+        live: "Live DB",
+        demo: "Demo DB",
+        mock: "Sample",
+      },
+      previewSourceGroupAria: "Wrap-up preview data source",
+      intro: {
+        kicker: "Grand Finale · 2026",
+        title: "Quiz Wrap-Up",
+        subtitle:
+          "2,000 legendary songs, countless quick draws, and plenty of creative spelling. Let us celebrate the highlights of our Top 2000 Quiz!",
+        statPlayers: "Players",
+        statAnswers: "Answers",
+        statCorrect: "Correct",
+        statSpeedBonuses: "Speed Bonuses",
+      },
+      podium: {
+        kickers: {
+          1: "Champion · 1st Place",
+          2: "Runner-Up · 2nd Place",
+          3: "Bronze · 3rd Place",
+        },
+        titles: {
+          1: "Grand Winner",
+          2: "Second Place",
+          3: "Third Place",
+        },
+        youBadge: "You",
+        correctOfTotal: (correct, total) => `${correct}/${total} correct`,
+        nameJourneyHeading: "Name Journey",
+        originalNameBadge: "Original name",
+        unchangedNameNote: "Faithful to their original name from start to finish",
+        currentNameBadge: "Final name",
+      },
+      awards: {
+        unclaimed: "No winner qualified yet for this prize.",
+        tieLabel: "Shared prize",
+        fastestDraw: {
+          kicker: "Special Prize",
+          title: "Fastest Draw",
+          subtitle: "Quickest trigger finger with the most 2× speed bonus answers.",
+          stat: (count) => `${count} speed ${count === 1 ? "bonus" : "bonuses"}`,
+        },
+        sharpShooter: {
+          kicker: "Special Prize",
+          title: "Sharp Shooter",
+          subtitle: "Steadiest aim with the fewest wrong answers submitted.",
+          stat: (wrongCount) => `${wrongCount} wrong ${wrongCount === 1 ? "answer" : "answers"}`,
+          accuracy: (correct, total) => `${correct}/${total} correct`,
+          thresholdNote: (minAnswers) => `Minimum ${minAnswers} ${minAnswers === 1 ? "answer" : "answers"} to qualify`,
+        },
+        trueGrit: {
+          kicker: "Special Prize",
+          title: "True Grit",
+          subtitle: "Unwavering dedication with the most total answers submitted.",
+          stat: (count) => `${count} total ${count === 1 ? "answer" : "answers"}`,
+          correctNote: (correct) => `${correct} correct along the way`,
+        },
+        stormTrooper: {
+          kicker: "Special Prize",
+          title: "Storm Trooper",
+          subtitle: "Always close to the target — most accepted typos in answers.",
+          stat: (count) => `${count} ${count === 1 ? "typo" : "typos"}`,
+          examplesHeading: "Memorable Typos",
+          songRankTag: (rank) => `#${rank}`,
+        },
+      },
+      summary: {
+        kicker: "Gelukkig Nieuwjaar!",
+        title: "2026 Hall of Fame",
+        subtitle: "Thank you for playing together across time zones.",
+        championLabel: "Champion",
+        replay: "Replay",
+        viewLeaderboard: "Leaderboard",
+        close: "Close",
+      },
     },
     errors: {
       ALREADY_SUBMITTED: "You have already submitted an answer for this song",
@@ -486,6 +655,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       postHeading: "Gelukkig Nieuwjaar!",
       postCopy:
         "De NPO Radio 2 Top 2000 van 2026 is afgelopen. Bedankt voor het meespelen over alle tijdzones — tot volgende december!",
+      watchWrapupButton: "Bekijk de Quiz Wrap-Up 2026",
     },
     song: {
       sectionLabel: "Actieve muziekvraag",
@@ -575,6 +745,94 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       ariaLabel: (points, pointsWord, difficultyLabel, speedBonus) =>
         `Goed! Je verdient ${points} ${pointsWord}${difficultyLabel ? `, ${difficultyLabel.toLowerCase()} niveau` : ""}${speedBonus ? ", 2× Snelheidsbonus" : ""}. Tik of druk op Escape om te sluiten.`,
       hint: "Tik of druk op Esc om door te gaan",
+    },
+    wrapup: {
+      dialogAriaLabel: "Top 2000 Quiz Wrap-Up 2026",
+      progressAriaLabel: "Voortgang van de diashow",
+      jumpToSlideAria: (index, total) => `Ga naar kaart ${index} van ${total}`,
+      pause: "Pauze",
+      play: "Afspelen",
+      close: "Sluit wrap-up",
+      prev: "Vorige",
+      next: "Volgende",
+      holdHint: "Houd ingedrukt om te pauzeren · Tik zijkanten om te bladeren",
+      previewBadge: "Alleen voorbeeld — verborgen voor spelers",
+      previewSources: {
+        live: "Live DB",
+        demo: "Demo DB",
+        mock: "Voorbeeld",
+      },
+      previewSourceGroupAria: "Gegevensbron voor wrap-up voorbeeld",
+      intro: {
+        kicker: "Grote Finale · 2026",
+        title: "Quiz Wrap-Up",
+        subtitle:
+          "2.000 legendarische nummers, razendsnelle antwoorden en creatief typwerk. Laten we de hoogtepunten van onze Top 2000 Quiz vieren!",
+        statPlayers: "Spelers",
+        statAnswers: "Antwoorden",
+        statCorrect: "Goed",
+        statSpeedBonuses: "Snelheidsbonussen",
+      },
+      podium: {
+        kickers: {
+          1: "Kampioen · 1e plaats",
+          2: "Runner-up · 2e plaats",
+          3: "Brons · 3e plaats",
+        },
+        titles: {
+          1: "Grote Winnaar",
+          2: "Tweede Plaats",
+          3: "Derde Plaats",
+        },
+        youBadge: "Jij",
+        correctOfTotal: (correct, total) => `${correct}/${total} goed`,
+        nameJourneyHeading: "Naamgeschiedenis",
+        originalNameBadge: "Eerste naam",
+        unchangedNameNote: "Van begin tot eind trouw gebleven aan de eerste naam",
+        currentNameBadge: "Eindnaam",
+      },
+      awards: {
+        unclaimed: "Nog geen winnaar voor deze prijs.",
+        tieLabel: "Gedeelde prijs",
+        fastestDraw: {
+          kicker: "Speciale Prijs",
+          title: "Snelste Trekker",
+          subtitle: "De vlotste vingers met de meeste 2× snelheidsbonussen.",
+          stat: (count) => `${count} ${count === 1 ? "snelheidsbonus" : "snelheidsbonussen"}`,
+        },
+        sharpShooter: {
+          kicker: "Speciale Prijs",
+          title: "Scherpschutter",
+          subtitle: "De vaste hand met de minste foute antwoorden.",
+          stat: (wrongCount) => `${wrongCount} ${wrongCount === 1 ? "fout antwoord" : "foute antwoorden"}`,
+          accuracy: (correct, total) => `${correct}/${total} goed`,
+          thresholdNote: (minAnswers) => `Minimaal ${minAnswers} ${minAnswers === 1 ? "antwoord" : "antwoorden"} om mee te doen`,
+        },
+        trueGrit: {
+          kicker: "Speciale Prijs",
+          title: "IJzeren Doorzetter",
+          subtitle: "Onverzettelijke inzet met de meeste ingezonden antwoorden.",
+          stat: (count) => `${count} ${count === 1 ? "antwoord" : "antwoorden"} totaal`,
+          correctNote: (correct) => `Waarvan ${correct} goed beantwoord`,
+        },
+        stormTrooper: {
+          kicker: "Speciale Prijs",
+          title: "Storm Trooper",
+          subtitle: "Altijd dichtbij het doel — de meeste geaccepteerde typfouten.",
+          stat: (count) => `${count} ${count === 1 ? "typfout" : "typfouten"}`,
+          examplesHeading: "Onvergetelijke typfouten",
+          songRankTag: (rank) => `#${rank}`,
+        },
+      },
+      summary: {
+        kicker: "Gelukkig Nieuwjaar!",
+        title: "Eregalerij 2026",
+        subtitle: "Bedankt voor het meespelen over alle tijdzones.",
+        championLabel: "Kampioen",
+        replay: "Opnieuw",
+        viewLeaderboard: "Ranglijst",
+        close: "Sluiten",
+      },
     },
     errors: {
       ALREADY_SUBMITTED: "Je hebt al een antwoord ingediend voor dit nummer",

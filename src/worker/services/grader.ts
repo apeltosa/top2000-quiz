@@ -452,6 +452,15 @@ function extractVariants(official: string): Set<string> {
   return variants;
 }
 
+export function getAnswerComparisonCandidates(official: string): string[] {
+  const normOfficial = normalizeText(official);
+  if (normOfficial.length === 0) {
+    return [];
+  }
+  const variants = extractVariants(official);
+  return [normOfficial, ...variants].filter((candidate) => candidate.length > 0);
+}
+
 function isSignificantPartialToken(token: string): boolean {
   return (
     token.length >= MIN_PARTIAL_TOKEN_LENGTH &&

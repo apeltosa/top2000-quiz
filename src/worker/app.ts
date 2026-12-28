@@ -4,6 +4,7 @@ import { createAnswersRoute } from "./routes/answers.ts";
 import { createCurrentRoute } from "./routes/current.ts";
 import { createLeaderboardRoute } from "./routes/leaderboard.ts";
 import { createPlayersRoute } from "./routes/players.ts";
+import { createWrapupRoute } from "./routes/wrapup.ts";
 import { errorMessage, logError } from "./utils/log.ts";
 
 export function createApp(deps: AppDeps = {}) {
@@ -22,6 +23,7 @@ export function createApp(deps: AppDeps = {}) {
   app.route("/api/current", createCurrentRoute(deps));
   app.route("/api/leaderboard", createLeaderboardRoute());
   app.route("/api/players", createPlayersRoute(deps));
+  app.route("/api/wrapup", createWrapupRoute(deps));
 
   app.all("/api/*", (c) => {
     return c.json({ error: "Not found" }, 404);

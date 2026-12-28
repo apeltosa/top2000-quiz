@@ -156,3 +156,68 @@ export interface LeaderboardResponse {
   isDemo: boolean;
   players: LeaderboardEntry[];
 }
+
+export interface WrapupPodiumEntry {
+  rank: 1 | 2 | 3;
+  playerId: string;
+  displayName: string;
+  firstName: string;
+  nameHistory: string[];
+  totalPoints: number;
+  correctCount: number;
+  answeredCount: number;
+  easyCount: number;
+  mediumCount: number;
+  hardCount: number;
+}
+
+export interface WrapupTypoExample {
+  submittedText: string;
+  officialAnswer: string;
+  songRank: number;
+}
+
+export type WrapupAwardId =
+  | "fastest_draw"
+  | "sharp_shooter"
+  | "true_grit"
+  | "storm_trooper";
+
+export interface WrapupAwardWinner {
+  playerId: string;
+  displayName: string;
+  firstName: string;
+  statValue: number;
+  answeredCount: number;
+  correctCount: number;
+  examples?: WrapupTypoExample[];
+}
+
+export interface WrapupAward {
+  id: WrapupAwardId;
+  winners: WrapupAwardWinner[];
+  minAnswersThreshold?: number;
+}
+
+export interface WrapupSummaryStats {
+  totalPlayers: number;
+  totalAnswers: number;
+  totalCorrect: number;
+  totalSpeedBonuses: number;
+}
+
+export interface WrapupResponse {
+  available: true;
+  isPreview: boolean;
+  isMock: boolean;
+  generatedAtUtc: number;
+  broadcastEndUtc: number | null;
+  summary: WrapupSummaryStats;
+  podium: WrapupPodiumEntry[];
+  awards: {
+    fastestDraw: WrapupAward;
+    sharpShooter: WrapupAward;
+    trueGrit: WrapupAward;
+    stormTrooper: WrapupAward;
+  };
+}

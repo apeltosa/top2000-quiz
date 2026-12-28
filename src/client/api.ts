@@ -4,6 +4,7 @@ import type {
   LeaderboardResponse,
   PlayerResponse,
   SubmitAnswerResponse,
+  WrapupResponse,
 } from "../shared/types.ts";
 
 export class ApiError extends Error {
@@ -176,4 +177,46 @@ export async function fetchLeaderboard(
   });
 
   return readJsonOrThrow<LeaderboardResponse>(response);
+}
+
+export interface FetchWrapupOptions {
+  lang?: Language;
+  previewToken?: string | null;
+  isDemo?: boolean;
+  isMock?: boolean;
+  signal?: AbortSignal;
+}
+
+export async function fetchWrapup(
+  options: FetchWrapupOptions = {},
+): Promise<WrapupResponse> {
+  const params = new URLSearchParams();
+  if (options.lang) {
+    params.set("lang", options.lang);
+  }
+  const cleanToken = options.previewToken?.trim() ?? "";
+  if (cleanToken.length > 0) {
+    if (options.isMock) {
+      params.set("mock", "1");
+    } else if (options.isDemo) {
+      params.set("demo", "1");
+    }
+  }
+
+  const query = params.toString();
+  const url = query ? `/api/wrapup?${query}` : "/api/wrapup";
+
+  const headers: Record<string, string> = {
+    Accept: "application/json",
+  };
+  if (cleanToken.length > 0) {
+    headers["X-Wrapup-Preview-Token"] = cleanToken;
+  }
+
+  const response = await fetch(url, {
+    headers,
+    signal: options.signal,
+  });
+
+  return readJsonOrThrow<WrapupResponse>(response);
 }

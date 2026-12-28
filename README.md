@@ -74,12 +74,14 @@ npm run dev
 - `GET /api/players/:id` — Fetch an existing player profile
 - `PATCH /api/players/:id` — Update a player's display name (logs changes in `player_name_history`)
 - `GET /api/leaderboard` — Fetch ranked player standings (`?demo=1` for preview scores)
+- `GET /api/wrapup` — Celebratory post-broadcast wrap-up data (returns `403` before broadcast end unless authorized via `X-Wrapup-Preview-Token` matching the `WRAPUP_PREVIEW_TOKEN` secret; supports `?demo=1` and `?mock=1` when authorized)
 
 ## URL Parameters
 
 - `?demo=1&rank=<1-2000>` — Preview mode for a specific Top 2000 rank (isolated from the live leaderboard).
 - `?at=<unix-sec-or-ISO-date>` — Override broadcast time for schedule testing.
 - `?restore=<playerId>` — Restore an existing player session on another device or browser.
+- `?wrapupPreview=<token>` — Privately preview the post-broadcast Quiz Wrap-Up slideshow before the broadcast ends (validated server-side against the `WRAPUP_PREVIEW_TOKEN` Worker secret; stripped from the URL on load).
 
 ## Deployment (Cloudflare Workers + D1)
 

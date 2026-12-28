@@ -14,6 +14,7 @@ interface BroadcastStateProps {
   nextEventUtc: number | null;
   upcomingSong: UpcomingSong | null;
   onEnterPreview?: () => void;
+  onOpenWrapup?: () => void;
 }
 
 export function BroadcastState({
@@ -22,6 +23,7 @@ export function BroadcastState({
   nextEventUtc,
   upcomingSong,
   onEnterPreview,
+  onOpenWrapup,
 }: BroadcastStateProps) {
   const { locale, t } = useI18n();
   const remainingSec = nextEventUtc !== null ? nextEventUtc - nowUtcSec : null;
@@ -152,6 +154,17 @@ export function BroadcastState({
       <h2 className="state-heading">{t.broadcast.postHeading}</h2>
       <OrnamentalDivider variant="gold" className="state-divider" />
       <p className="state-copy">{t.broadcast.postCopy}</p>
+      {onOpenWrapup && (
+        <div className="wrapup-cta-box">
+          <button
+            type="button"
+            className="wrapup-cta-btn"
+            onClick={onOpenWrapup}
+          >
+            {t.broadcast.watchWrapupButton}
+          </button>
+        </div>
+      )}
     </section>
   );
 }

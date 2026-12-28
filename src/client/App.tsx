@@ -5,8 +5,9 @@ import type {
   Difficulty,
   PlayerResponse,
   SubmitAnswerResponse,
+  WrapupResponse,
 } from "../shared/types.ts";
-import { ApiError, fetchCurrentSong, fetchPlayer } from "./api.ts";
+import { ApiError, fetchCurrentSong, fetchPlayer, fetchWrapup } from "./api.ts";
 import { useI18n } from "./i18n/context.tsx";
 import { translateApiError } from "./i18n/translations.ts";
 import {
@@ -22,6 +23,10 @@ import { PreviewBar } from "./components/PreviewBar.tsx";
 import { SongCard } from "./components/SongCard.tsx";
 import { type AppTab, TabNav } from "./components/TabNav.tsx";
 import {
+  type WrapupPreviewSource,
+  WrapupSlideshow,
+} from "./components/WrapupSlideshow.tsx";
+import {
   buildUrlWithoutRestore,
   clearStoredSession,
   extractRestorePlayerId,
@@ -31,8 +36,42 @@ import {
 import { getLocalTimeZoneName } from "./utils/time.ts";
 
 const POLL_INTERVAL_MS = 15_000;
+const WRAPUP_SEEN_STORAGE_KEY = "top2000_wrapup_seen_2026";
 
 type SessionStatus = "loading" | "ready" | "onboarding";
+
+function readQueryWrapupPreview(): string | null {
+  try {
+    const raw = new URLSearchParams(window.location.search).get("wrapupPreview");
+    const trimmed = raw?.trim() ?? "";
+    return trimmed.length > 0 ? trimmed : null;
+  } catch {
+    return null;
+  }
+}
+
+function buildUrlWithoutParam(loc: Location, paramName: string): string {
+  const params = new URLSearchParams(loc.search);
+  params.delete(paramName);
+  const query = params.toString();
+  return `${loc.pathname}${query ? `?${query}` : ""}${loc.hash}`;
+}
+
+function hasSeenWrapup(): boolean {
+  try {
+    return window.localStorage.getItem(WRAPUP_SEEN_STORAGE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function markWrapupSeen(): void {
+  try {
+    window.localStorage.setItem(WRAPUP_SEEN_STORAGE_KEY, "1");
+  } catch {
+    // Ignore storage errors in privacy mode
+  }
+}
 
 function readQueryAt(): string | null {
   try {
@@ -93,8 +132,16 @@ export function App() {
     difficulty?: Difficulty;
     speedBonus?: boolean;
   } | null>(null);
+  const [wrapupData, setWrapupData] = useState<WrapupResponse | null>(null);
+  const [wrapupOpen, setWrapupOpen] = useState(false);
+  const [wrapupPreviewSource, setWrapupPreviewSource] =
+    useState<WrapupPreviewSource>("live");
+  const [wrapupPreviewLoading, setWrapupPreviewLoading] = useState(false);
   const atParamRef = useRef<string | null>(readQueryAt());
   const restoreIdRef = useRef<string | null>(readQueryRestore());
+  const wrapupPreviewTokenRef = useRef<string | null>(readQueryWrapupPreview());
+  const wrapupAutoFetchedRef = useRef(false);
+  const wrapupReqSeqRef = useRef(0);
   const playerIdRef = useRef<string | null>(null);
   const currentSongRef = useRef(data?.song ?? null);
   const currentReqSeqRef = useRef(0);
@@ -298,6 +345,98 @@ export function App() {
     setCelebration(null);
   }, []);
 
+  const loadWrapupPreview = useCallback(
+    async (source: WrapupPreviewSource, signal?: AbortSignal) => {
+      const token = wrapupPreviewTokenRef.current;
+      if (!token) {
+        return;
+      }
+      const seq = ++wrapupReqSeqRef.current;
+      setWrapupPreviewLoading(true);
+      try {
+        const result = await fetchWrapup({
+          lang,
+          previewToken: token,
+          isDemo: source === "demo",
+          isMock: source === "mock",
+          signal,
+        });
+        if (seq !== wrapupReqSeqRef.current) {
+          return;
+        }
+        setWrapupData(result);
+        setWrapupOpen(true);
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") {
+          return;
+        }
+        if (seq !== wrapupReqSeqRef.current) {
+          return;
+        }
+        // Invalid/rejected token: silently clear and reveal nothing
+        wrapupPreviewTokenRef.current = null;
+        setWrapupData(null);
+        setWrapupOpen(false);
+      } finally {
+        if (seq === wrapupReqSeqRef.current) {
+          setWrapupPreviewLoading(false);
+        }
+      }
+    },
+    [lang],
+  );
+
+  // Strip ?wrapupPreview= from URL immediately and fetch preview wrap-up if present
+  useEffect(() => {
+    const token = wrapupPreviewTokenRef.current;
+    if (!token) {
+      return;
+    }
+    try {
+      window.history.replaceState(
+        null,
+        "",
+        buildUrlWithoutParam(window.location, "wrapupPreview"),
+      );
+    } catch {
+      // Ignore history restrictions
+    }
+
+    const controller = new AbortController();
+    void loadWrapupPreview(wrapupPreviewSource, controller.signal);
+    return () => {
+      controller.abort();
+    };
+  }, [loadWrapupPreview, wrapupPreviewSource]);
+
+  const handleChangeWrapupPreviewSource = useCallback(
+    (nextSource: WrapupPreviewSource) => {
+      setWrapupPreviewSource(nextSource);
+    },
+    [],
+  );
+
+  const handleCloseWrapup = useCallback(() => {
+    if (wrapupData && !wrapupData.isPreview) {
+      markWrapupSeen();
+    }
+    setWrapupOpen(false);
+  }, [wrapupData]);
+
+  const handleViewLeaderboardFromWrapup = useCallback(() => {
+    if (wrapupData && !wrapupData.isPreview) {
+      markWrapupSeen();
+    }
+    setWrapupOpen(false);
+    setActiveTab("leaderboard");
+  }, [wrapupData]);
+
+  const handleOpenWrapup = useCallback(() => {
+    if (wrapupData) {
+      setWrapupOpen(true);
+    }
+  }, [wrapupData]);
+
   const handleAnswerSubmitted = useCallback(
     (
       songRank: number,
@@ -430,6 +569,37 @@ export function App() {
       ? data
       : null;
 
+  // Automatically check /api/wrapup once the live broadcast enters post_broadcast
+  useEffect(() => {
+    if (
+      isPreviewMode ||
+      wrapupPreviewTokenRef.current !== null ||
+      activeData?.status !== "post_broadcast" ||
+      wrapupAutoFetchedRef.current
+    ) {
+      return;
+    }
+
+    wrapupAutoFetchedRef.current = true;
+    const controller = new AbortController();
+    void (async () => {
+      try {
+        const result = await fetchWrapup({ lang, signal: controller.signal });
+        setWrapupData(result);
+        if (!hasSeenWrapup()) {
+          setWrapupOpen(true);
+        }
+      } catch {
+        // 403 (e.g. ?at= spoofing before real broadcast end) silently reveals nothing
+        setWrapupData(null);
+      }
+    })();
+
+    return () => {
+      controller.abort();
+    };
+  }, [activeData?.status, isPreviewMode, lang]);
+
   return (
     <>
       <main
@@ -506,6 +676,9 @@ export function App() {
               nextEventUtc={activeData.nextEventUtc}
               upcomingSong={activeData.upcomingSong}
               onEnterPreview={handleEnterPreview}
+              onOpenWrapup={
+                wrapupData && !wrapupData.isPreview ? handleOpenWrapup : undefined
+              }
             />
           )}
         </div>
@@ -538,6 +711,20 @@ export function App() {
           difficulty={celebration.difficulty}
           speedBonus={celebration.speedBonus}
           onDismiss={handleDismissCelebration}
+        />
+      )}
+
+      {wrapupOpen && wrapupData && (
+        <WrapupSlideshow
+          data={wrapupData}
+          currentPlayerId={player?.id ?? null}
+          previewSource={wrapupPreviewSource}
+          previewLoading={wrapupPreviewLoading}
+          onChangePreviewSource={
+            wrapupData.isPreview ? handleChangeWrapupPreviewSource : undefined
+          }
+          onClose={handleCloseWrapup}
+          onViewLeaderboard={handleViewLeaderboardFromWrapup}
         />
       )}
 
