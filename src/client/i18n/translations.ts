@@ -71,6 +71,20 @@ export interface Translations {
     presetsAria: string;
     errWholeNumber: string;
     errRange: (min: number, max: number) => string;
+    finalDayToggle: string;
+    finalDayToggleAria: (active: boolean) => string;
+  };
+  finalDay: {
+    headerRibbon: string;
+    bannerAriaLabel: string;
+    bannerKicker: string;
+    bannerTitle: string;
+    bannerCopy: string;
+    countdownLabel: (time: string) => string;
+    previewWindowNote: string;
+    chipSpeed: string;
+    multiplierTag: string;
+    leaderboardBadge: string;
   };
   broadcast: {
     preSectionLabel: string;
@@ -122,7 +136,10 @@ export interface Translations {
     submitError: string;
     inputLabel: (points: number, unit: string) => string;
     inputLabelSpeedBonus: (points: number, unit: string) => string;
+    inputLabelDoubleDay: (points: number, unit: string) => string;
+    inputLabelDoubleDaySpeedBonus: (points: number, unit: string) => string;
     speedBonusPill: string;
+    doublePointsPill: string;
     placeholder: string;
     submitting: string;
     submit: string;
@@ -156,11 +173,14 @@ export interface Translations {
   celebration: {
     kicker: string;
     speedBonusPill: string;
+    doublePointsPill: string;
+    finalDaySpeedBonusPill: string;
     ariaLabel: (
       points: number,
       pointsWord: string,
       difficultyLabel?: string,
       speedBonus?: boolean,
+      doublePoints?: boolean,
     ) => string;
     hint: string;
   };
@@ -338,6 +358,24 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       presetsAria: "Preset ranks",
       errWholeNumber: "Enter a whole number from 1 to 2000.",
       errRange: (min, max) => `Rank must be between ${min} and ${max}.`,
+      finalDayToggle: "Final Day 2×",
+      finalDayToggleAria: (active) =>
+        active
+          ? "Disable Final Day double points UI preview"
+          : "Preview Final Day double points UI",
+    },
+    finalDay: {
+      headerRibbon: "Final Day · 2× Points",
+      bannerAriaLabel: "Final day double points announcement",
+      bannerKicker: "Oudejaarsdag · Grand Finale",
+      bannerTitle: "Double Points Day!",
+      bannerCopy:
+        "Every correct answer earns double points (2 / 4 / 6 pts) — and the 2× speed bonus doubles that to 4 / 8 / 12 pts — until midnight in the Netherlands!",
+      countdownLabel: (time) => `Ends at midnight CET · ${time} left`,
+      previewWindowNote: "Active Dec 31 · 00:00–00:00 CET (Preview)",
+      chipSpeed: "2× Speed Bonus",
+      multiplierTag: "2×",
+      leaderboardBadge: "2× Final Day",
     },
     broadcast: {
       preSectionLabel: "Broadcast countdown",
@@ -404,7 +442,12 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       inputLabel: (points, unit) => `Your Answer (${points} ${unit})`,
       inputLabelSpeedBonus: (points, unit) =>
         `Your Answer (${points} ${unit} · 2× Speed Bonus)`,
+      inputLabelDoubleDay: (points, unit) =>
+        `Your Answer (${points} ${unit} · 2× Final Day)`,
+      inputLabelDoubleDaySpeedBonus: (points, unit) =>
+        `Your Answer (${points} ${unit} · 2× Final Day + 2× Speed)`,
       speedBonusPill: "2× Speed Bonus",
+      doublePointsPill: "2× Final Day",
       placeholder: "Type your answer…",
       submitting: "Checking…",
       submit: "Submit",
@@ -446,8 +489,16 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     celebration: {
       kicker: "Bravo!",
       speedBonusPill: "2× Speed Bonus!",
-      ariaLabel: (points, pointsWord, difficultyLabel, speedBonus) =>
-        `Correct! You earned ${points} ${pointsWord}${difficultyLabel ? `, ${difficultyLabel} difficulty` : ""}${speedBonus ? ", 2× Speed Bonus" : ""}. Tap or press Escape to dismiss.`,
+      doublePointsPill: "2× Final Day!",
+      finalDaySpeedBonusPill: "2× Final Day + Speed!",
+      ariaLabel: (
+        points,
+        pointsWord,
+        difficultyLabel,
+        speedBonus,
+        doublePoints,
+      ) =>
+        `Correct! You earned ${points} ${pointsWord}${difficultyLabel ? `, ${difficultyLabel} difficulty` : ""}${doublePoints && speedBonus ? ", 2× Final Day and 2× Speed Bonus" : doublePoints ? ", 2× Final Day" : speedBonus ? ", 2× Speed Bonus" : ""}. Tap or press Escape to dismiss.`,
       hint: "Tap or press Esc to continue",
     },
     wrapup: {
@@ -634,6 +685,24 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       presetsAria: "Voorkeursposities",
       errWholeNumber: "Vul een geheel getal tussen 1 en 2000 in.",
       errRange: (min, max) => `Positie moet tussen ${min} en ${max} liggen.`,
+      finalDayToggle: "Finaledag 2×",
+      finalDayToggleAria: (active) =>
+        active
+          ? "Sluit het voorbeeld van de Finaledag met dubbele punten"
+          : "Bekijk een voorbeeld van de Finaledag met dubbele punten",
+    },
+    finalDay: {
+      headerRibbon: "Finaledag · 2× Punten",
+      bannerAriaLabel: "Aankondiging dubbele punten finaledag",
+      bannerKicker: "Oudejaarsdag · Grote Finale",
+      bannerTitle: "Dubbele Punten Dag!",
+      bannerCopy:
+        "Elk goed antwoord levert dubbele punten op (2 / 4 / 6 ptn) — en de 2× snelheidsbonus verdubbelt dat naar 4 / 8 / 12 ptn — tot middernacht in Nederland!",
+      countdownLabel: (time) => `Tot middernacht CET · nog ${time}`,
+      previewWindowNote: "Actief op 31 dec · 00:00–00:00 CET (Voorbeeld)",
+      chipSpeed: "2× Snelheidsbonus",
+      multiplierTag: "2×",
+      leaderboardBadge: "2× Finaledag",
     },
     broadcast: {
       preSectionLabel: "Aftellen naar de uitzending",
@@ -700,7 +769,12 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       inputLabel: (points, unit) => `Jouw antwoord (${points} ${unit})`,
       inputLabelSpeedBonus: (points, unit) =>
         `Jouw antwoord (${points} ${unit} · 2× Snelheidsbonus)`,
+      inputLabelDoubleDay: (points, unit) =>
+        `Jouw antwoord (${points} ${unit} · 2× Finaledag)`,
+      inputLabelDoubleDaySpeedBonus: (points, unit) =>
+        `Jouw antwoord (${points} ${unit} · 2× Finaledag + 2× Snelheid)`,
       speedBonusPill: "2× Snelheidsbonus",
+      doublePointsPill: "2× Finaledag",
       placeholder: "Typ je antwoord…",
       submitting: "Controleren…",
       submit: "Verzend",
@@ -742,8 +816,16 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     celebration: {
       kicker: "Bravo!",
       speedBonusPill: "2× Snelheidsbonus!",
-      ariaLabel: (points, pointsWord, difficultyLabel, speedBonus) =>
-        `Goed! Je verdient ${points} ${pointsWord}${difficultyLabel ? `, ${difficultyLabel.toLowerCase()} niveau` : ""}${speedBonus ? ", 2× Snelheidsbonus" : ""}. Tik of druk op Escape om te sluiten.`,
+      doublePointsPill: "2× Finaledag!",
+      finalDaySpeedBonusPill: "2× Finale + Snelheid!",
+      ariaLabel: (
+        points,
+        pointsWord,
+        difficultyLabel,
+        speedBonus,
+        doublePoints,
+      ) =>
+        `Goed! Je verdient ${points} ${pointsWord}${difficultyLabel ? `, ${difficultyLabel.toLowerCase()} niveau` : ""}${doublePoints && speedBonus ? ", 2× Finaledag en 2× Snelheidsbonus" : doublePoints ? ", 2× Finaledag" : speedBonus ? ", 2× Snelheidsbonus" : ""}. Tik of druk op Escape om te sluiten.`,
       hint: "Tik of druk op Esc om door te gaan",
     },
     wrapup: {

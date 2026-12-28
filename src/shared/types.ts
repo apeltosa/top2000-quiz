@@ -85,6 +85,7 @@ export interface PlayerAttempt {
   isCorrect: boolean;
   pointsAwarded: number;
   speedBonus: boolean;
+  doublePoints: boolean;
   matchMethod: MatchMethod;
   submittedAt: number;
 }
@@ -105,6 +106,7 @@ export interface CurrentSongResponse {
   serverTimeUtc: number;
   broadcastStartUtc: number | null;
   broadcastEndUtc: number | null;
+  isDoublePointsDay: boolean;
   song: PublicSong | null;
   upcomingSong: UpcomingSong | null;
   nextEventUtc: number | null;
@@ -133,6 +135,7 @@ export interface SubmitAnswerResponse {
   isCorrect: boolean;
   pointsAwarded: number;
   speedBonus: boolean;
+  doublePoints: boolean;
   officialAnswer: string;
   matchMethod: MatchMethod;
   submittedAt: number;

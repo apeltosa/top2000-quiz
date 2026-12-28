@@ -90,6 +90,7 @@ describe("GET /api/current", () => {
 
     const body = (await res.json()) as CurrentSongResponse;
     expect(body.status).toBe("pre_broadcast");
+    expect(body.isDoublePointsDay).toBe(false);
     expect(body.source).toBe("schedule");
     expect(body.song).toBeNull();
     expect(body.attempt).toBeNull();
@@ -117,6 +118,7 @@ describe("GET /api/current", () => {
 
     const body = (await res.json()) as CurrentSongResponse;
     expect(body.status).toBe("playing");
+    expect(body.isDoublePointsDay).toBe(false);
     expect(body.source).toBe("schedule");
     expect(body.song?.rank).toBe(2000);
     expect(body.song?.artist).toBe("The Doors");
@@ -190,6 +192,7 @@ describe("GET /api/current", () => {
 
     const body = (await res.json()) as CurrentSongResponse;
     expect(body.status).toBe("post_broadcast");
+    expect(body.isDoublePointsDay).toBe(false);
     expect(body.song).toBeNull();
     expect(body.upcomingSong).toBeNull();
     expect(body.nextEventUtc).toBeNull();
@@ -234,6 +237,7 @@ describe("GET /api/current", () => {
 
     const body = (await res.json()) as CurrentSongResponse;
     expect(body.status).toBe("playing");
+    expect(body.isDoublePointsDay).toBe(true);
     expect(body.song?.rank).toBe(1);
     expect(body.song?.artist).toBe("Queen");
     expect(body.song?.title).toBe("Bohemian Rhapsody");
@@ -609,5 +613,22 @@ describe("GET /api/current", () => {
     const upcomingDetails = (upcomingPlan.results ?? []).map((r) => r.detail).join(" | ");
     expect(upcomingDetails).toContain("idx_songs_estimated_window");
     expect(upcomingDetails).not.toMatch(/TEMP B-TREE/i);
+  });
+
+  it("reports isDoublePointsDay: true during Dec 31 intermission before midnight CET", async () => {
+    await seedSongs(buildSchedule(SAMPLE_SONGS), env.DB);
+    const app = createApp();
+
+    // 2026-12-31 12:00:00 CET (11:00:00Z) is between #1999 and #1
+    const res = await app.request(
+      "/api/current?at=2026-12-31T11:00:00Z",
+      undefined,
+      env,
+      createExecutionContext(),
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as CurrentSongResponse;
+    expect(body.status).toBe("intermission");
+    expect(body.isDoublePointsDay).toBe(true);
   });
 });

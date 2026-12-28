@@ -10,6 +10,8 @@ export interface PreviewBarProps {
   isLoading?: boolean;
   onJumpToRank: (rank: number) => void;
   onExit: () => void;
+  isFinalDayPreview?: boolean;
+  onToggleFinalDayPreview?: () => void;
 }
 
 function pickRandomRank(excludeRank: number): number {
@@ -26,6 +28,8 @@ export function PreviewBar({
   isLoading = false,
   onJumpToRank,
   onExit,
+  isFinalDayPreview = false,
+  onToggleFinalDayPreview,
 }: PreviewBarProps) {
   const { t } = useI18n();
   const [rankInput, setRankInput] = useState(String(currentRank));
@@ -175,6 +179,19 @@ export function PreviewBar({
               </button>
             );
           })}
+          {onToggleFinalDayPreview && (
+            <button
+              type="button"
+              className={`preview-chip preview-chip-final-day${
+                isFinalDayPreview ? " preview-chip-final-day-active" : ""
+              }`}
+              onClick={onToggleFinalDayPreview}
+              aria-pressed={isFinalDayPreview}
+              aria-label={t.preview.finalDayToggleAria(isFinalDayPreview)}
+            >
+              ✦ {t.preview.finalDayToggle}
+            </button>
+          )}
         </div>
       </div>
 

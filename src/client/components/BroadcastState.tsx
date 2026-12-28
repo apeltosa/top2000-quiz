@@ -1,3 +1,4 @@
+import { DOUBLE_POINTS_DAY_MULTIPLIER } from "../../shared/constants.ts";
 import type { BroadcastStatus, UpcomingSong } from "../../shared/types.ts";
 import { useI18n } from "../i18n/context.tsx";
 import { formatDifficulty, formatPointsShort } from "../i18n/translations.ts";
@@ -13,6 +14,7 @@ interface BroadcastStateProps {
   nowUtcSec: number;
   nextEventUtc: number | null;
   upcomingSong: UpcomingSong | null;
+  isDoublePointsDay?: boolean;
   onEnterPreview?: () => void;
   onOpenWrapup?: () => void;
 }
@@ -22,6 +24,7 @@ export function BroadcastState({
   nowUtcSec,
   nextEventUtc,
   upcomingSong,
+  isDoublePointsDay = false,
   onEnterPreview,
   onOpenWrapup,
 }: BroadcastStateProps) {
@@ -111,9 +114,15 @@ export function BroadcastState({
   }
 
   if (status === "intermission") {
+    const upcomingPoints = upcomingSong
+      ? isDoublePointsDay
+        ? upcomingSong.points * DOUBLE_POINTS_DAY_MULTIPLIER
+        : upcomingSong.points
+      : 0;
+
     return (
       <section
-        className="card state-card"
+        className={`card state-card${isDoublePointsDay ? " state-card-final-day" : ""}`}
         aria-label={t.broadcast.intermissionSectionLabel}
       >
         <CornerFlourishes variant="gold" />
@@ -129,14 +138,17 @@ export function BroadcastState({
         )}
 
         {upcomingSong && (
-          <div className="upcoming-teaser">
+          <div
+            className={`upcoming-teaser${isDoublePointsDay ? " upcoming-teaser-final-day" : ""}`}
+          >
             <p className="upcoming-label">{t.broadcast.upNext}</p>
             <p className="upcoming-title">
               #{upcomingSong.rank} — {upcomingSong.artist} · {upcomingSong.title}
             </p>
             <p className="upcoming-meta">
               {upcomingSong.year} · {formatDifficulty(t, upcomingSong.difficulty)} (
-              {formatPointsShort(t, upcomingSong.points)})
+              {formatPointsShort(t, upcomingPoints)}
+              {isDoublePointsDay ? ` · ${t.finalDay.multiplierTag}` : ""})
             </p>
           </div>
         )}

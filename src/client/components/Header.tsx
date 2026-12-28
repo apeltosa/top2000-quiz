@@ -7,7 +7,11 @@ import {
   MAX_DISPLAY_NAME_LENGTH,
   validateDisplayName,
 } from "../utils/session.ts";
-import { CornerFlourishes, StainedGlassCrest } from "./ArtNouveauFrames.tsx";
+import {
+  CornerFlourishes,
+  FinaleStarbursts,
+  StainedGlassCrest,
+} from "./ArtNouveauFrames.tsx";
 import { LanguageSwitcher } from "./LanguageSwitcher.tsx";
 
 export interface HeaderProps {
@@ -15,6 +19,7 @@ export interface HeaderProps {
   onPlayerUpdated: (player: PlayerResponse) => void;
   isPreviewMode?: boolean;
   onTogglePreview?: () => void;
+  isDoublePointsDay?: boolean;
 }
 
 export function Header({
@@ -22,6 +27,7 @@ export function Header({
   onPlayerUpdated,
   isPreviewMode = false,
   onTogglePreview,
+  isDoublePointsDay = false,
 }: HeaderProps) {
   const { t } = useI18n();
   const [editing, setEditing] = useState(false);
@@ -93,11 +99,20 @@ export function Header({
   const overLimit = trimmedLength > MAX_DISPLAY_NAME_LENGTH;
 
   return (
-    <header className="app-header">
+    <header
+      className={`app-header${isDoublePointsDay ? " app-header-final-day" : ""}`}
+    >
       <CornerFlourishes variant="gold" />
+      {isDoublePointsDay && <FinaleStarbursts />}
       <StainedGlassCrest />
       <p className="app-kicker">NPO Radio 2 · 2026</p>
       <h1 className="app-title">Top 2000 Quiz</h1>
+      {isDoublePointsDay && (
+        <div className="final-day-header-ribbon" role="status">
+          <span aria-hidden="true">✦</span> {t.finalDay.headerRibbon}{" "}
+          <span aria-hidden="true">✦</span>
+        </div>
+      )}
 
       <div className="preview-header-bar">
         <LanguageSwitcher variant="header" />

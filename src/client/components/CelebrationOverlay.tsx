@@ -7,6 +7,7 @@ export interface CelebrationOverlayProps {
   points: number;
   difficulty?: Difficulty;
   speedBonus?: boolean;
+  doublePoints?: boolean;
   onDismiss: () => void;
 }
 
@@ -47,6 +48,7 @@ export function CelebrationOverlay({
   points,
   difficulty,
   speedBonus = false,
+  doublePoints = false,
   onDismiss,
 }: CelebrationOverlayProps) {
   const { t } = useI18n();
@@ -77,6 +79,22 @@ export function CelebrationOverlay({
     ? formatDifficulty(t, difficulty)
     : undefined;
 
+  const isBoosted = speedBonus || doublePoints;
+  const bonusPillLabel =
+    doublePoints && speedBonus
+      ? t.celebration.finalDaySpeedBonusPill
+      : doublePoints
+        ? t.celebration.doublePointsPill
+        : speedBonus
+          ? t.celebration.speedBonusPill
+          : null;
+  const bonusPillClass =
+    doublePoints && speedBonus
+      ? "celebration-speed-bonus celebration-final-day-speed-bonus"
+      : doublePoints
+        ? "celebration-speed-bonus celebration-double-day-bonus"
+        : "celebration-speed-bonus";
+
   return (
     <div
       className="celebration-overlay"
@@ -87,6 +105,7 @@ export function CelebrationOverlay({
         pointsWord,
         difficultyLabel,
         speedBonus,
+        doublePoints,
       )}
       onClick={onDismiss}
     >
@@ -160,8 +179,8 @@ export function CelebrationOverlay({
         {/* Central gilded laurel medallion */}
         <div
           className={`celebration-medallion${
-            speedBonus ? " celebration-medallion-bonus" : ""
-          }`}
+            isBoosted ? " celebration-medallion-bonus" : ""
+          }${doublePoints ? " celebration-medallion-final-day" : ""}`}
         >
           <svg
             className="celebration-laurel"
@@ -224,10 +243,8 @@ export function CelebrationOverlay({
             <span className="celebration-kicker">{t.celebration.kicker}</span>
             <span className="celebration-points">+{points}</span>
             <span className="celebration-unit">{pointsWord}</span>
-            {speedBonus && (
-              <span className="celebration-speed-bonus">
-                {t.celebration.speedBonusPill}
-              </span>
+            {bonusPillLabel && (
+              <span className={bonusPillClass}>{bonusPillLabel}</span>
             )}
             {difficulty && difficultyLabel && (
               <span

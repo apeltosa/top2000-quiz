@@ -1,9 +1,7 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import {
-  MAX_ANSWER_LENGTH,
-  SPEED_BONUS_MULTIPLIER,
-} from "../../shared/constants.ts";
+import { MAX_ANSWER_LENGTH } from "../../shared/constants.ts";
+import { getPointsMultiplier } from "../../shared/double-points.ts";
 import type {
   PlayerAttempt,
   SubmitAnswerResponse,
@@ -20,6 +18,7 @@ interface AnswerPanelProps {
   officialAnswer?: string;
   isDemo?: boolean;
   isSpeedBonusActive?: boolean;
+  isDoublePointsDay?: boolean;
   onSubmitted: (
     songRank: number,
     submittedText: string,
@@ -36,6 +35,7 @@ export function AnswerPanel({
   officialAnswer,
   isDemo = false,
   isSpeedBonusActive = false,
+  isDoublePointsDay = false,
   onSubmitted,
   onRefreshCurrent,
 }: AnswerPanelProps) {
@@ -55,6 +55,7 @@ export function AnswerPanel({
       ? (t.answer.matchMethods[attempt.matchMethod] ?? null)
       : null;
     const showSpeedBonusPill = attempt.isCorrect && attempt.speedBonus;
+    const showDoublePointsPill = attempt.isCorrect && attempt.doublePoints;
     const awardedUnit =
       attempt.pointsAwarded === 1 ? t.common.ptSingular : t.common.ptPlural;
 
@@ -104,8 +105,13 @@ export function AnswerPanel({
               ? t.answer.correctBadge(attempt.pointsAwarded, awardedUnit)
               : t.answer.wrongBadge}
           </span>
-          {(showSpeedBonusPill || methodHint) && (
+          {(showDoublePointsPill || showSpeedBonusPill || methodHint) && (
             <div className="answer-reveal-pills">
+              {showDoublePointsPill && (
+                <span className="answer-double-points-pill">
+                  {t.answer.doublePointsPill}
+                </span>
+              )}
               {showSpeedBonusPill && (
                 <span className="answer-speed-bonus-pill">
                   {t.answer.speedBonusPill}
@@ -137,11 +143,21 @@ export function AnswerPanel({
     );
   }
 
-  const displayedPoints = isSpeedBonusActive
-    ? points * SPEED_BONUS_MULTIPLIER
-    : points;
+  const displayedPoints =
+    points *
+    getPointsMultiplier({
+      doublePoints: isDoublePointsDay,
+      speedBonus: isSpeedBonusActive,
+    });
   const pointsUnit =
     displayedPoints === 1 ? t.common.ptSingular : t.common.ptPlural;
+  const inputLabel = isDoublePointsDay
+    ? isSpeedBonusActive
+      ? t.answer.inputLabelDoubleDaySpeedBonus(displayedPoints, pointsUnit)
+      : t.answer.inputLabelDoubleDay(displayedPoints, pointsUnit)
+    : isSpeedBonusActive
+      ? t.answer.inputLabelSpeedBonus(displayedPoints, pointsUnit)
+      : t.answer.inputLabel(displayedPoints, pointsUnit);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -164,6 +180,7 @@ export function AnswerPanel({
         songRank,
         answer: trimmed,
         isDemo,
+        doublePointsPreview: isDemo && isDoublePointsDay,
         lang,
       });
       onSubmitted(songRank, trimmed, response);
@@ -185,9 +202,7 @@ export function AnswerPanel({
   return (
     <form className="answer-form" onSubmit={(e) => void handleSubmit(e)}>
       <label className="field-label" htmlFor="quiz-answer-input">
-        {isSpeedBonusActive
-          ? t.answer.inputLabelSpeedBonus(displayedPoints, pointsUnit)
-          : t.answer.inputLabel(displayedPoints, pointsUnit)}
+        {inputLabel}
       </label>
       <div className="answer-input-row">
         <input

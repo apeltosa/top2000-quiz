@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ANSWER_GRACE_PERIOD_SEC, MAX_RANK, MIN_RANK } from "../shared/constants.ts";
+import { isDoublePointsTime } from "../shared/double-points.ts";
 import type {
   CurrentSongResponse,
   Difficulty,
@@ -16,6 +17,7 @@ import {
 } from "./components/ArtNouveauFrames.tsx";
 import { BroadcastState } from "./components/BroadcastState.tsx";
 import { CelebrationOverlay } from "./components/CelebrationOverlay.tsx";
+import { FinalDayBanner } from "./components/FinalDayBanner.tsx";
 import { Header } from "./components/Header.tsx";
 import { LeaderboardView } from "./components/LeaderboardView.tsx";
 import { OnboardingModal } from "./components/OnboardingModal.tsx";
@@ -93,20 +95,25 @@ function clampRank(rank: number): number {
   return Math.max(MIN_RANK, Math.min(MAX_RANK, Math.round(rank)));
 }
 
-function readInitialPreview(): { enabled: boolean; rank: number } {
+function readInitialPreview(): {
+  enabled: boolean;
+  rank: number;
+  finalDay: boolean;
+} {
   try {
     const params = new URLSearchParams(window.location.search);
     const enabled = params.get("demo") === "1";
+    const finalDay = params.get("finalDay") === "1";
     const rawRank = params.get("rank");
     if (rawRank && /^\d+$/.test(rawRank.trim())) {
       const parsed = Number(rawRank.trim());
       if (Number.isSafeInteger(parsed)) {
-        return { enabled, rank: clampRank(parsed) };
+        return { enabled, rank: clampRank(parsed), finalDay };
       }
     }
-    return { enabled, rank: MAX_RANK };
+    return { enabled, rank: MAX_RANK, finalDay };
   } catch {
-    return { enabled: false, rank: MAX_RANK };
+    return { enabled: false, rank: MAX_RANK, finalDay: false };
   }
 }
 
@@ -116,6 +123,11 @@ export function App() {
   const [activeTab, setActiveTab] = useState<AppTab>("quiz");
   const [isPreviewMode, setIsPreviewMode] = useState(initialPreview.enabled);
   const [previewRank, setPreviewRank] = useState(initialPreview.rank);
+  const [previewFinalDay, setPreviewFinalDay] = useState(
+    () =>
+      initialPreview.finalDay ||
+      isDoublePointsTime(Math.floor(Date.now() / 1000)),
+  );
   const [previewLoading, setPreviewLoading] = useState(false);
   const [player, setPlayer] = useState<PlayerResponse | null>(null);
   const [sessionStatus, setSessionStatus] = useState<SessionStatus>("loading");
@@ -131,6 +143,7 @@ export function App() {
     points: number;
     difficulty?: Difficulty;
     speedBonus?: boolean;
+    doublePoints?: boolean;
   } | null>(null);
   const [wrapupData, setWrapupData] = useState<WrapupResponse | null>(null);
   const [wrapupOpen, setWrapupOpen] = useState(false);
@@ -312,13 +325,20 @@ export function App() {
     [isPreviewMode, previewRank, lang, t],
   );
 
+  const handleToggleFinalDayPreview = useCallback(() => {
+    setPreviewFinalDay((prev) => !prev);
+  }, []);
+
   const handleEnterPreview = useCallback(() => {
     currentReqSeqRef.current += 1;
     setCelebration(null);
     setData(null);
     setError(null);
+    if (isDoublePointsTime(nowUtcSec)) {
+      setPreviewFinalDay(true);
+    }
     setIsPreviewMode(true);
-  }, []);
+  }, [nowUtcSec]);
 
   const handleExitPreview = useCallback(() => {
     currentReqSeqRef.current += 1;
@@ -457,6 +477,7 @@ export function App() {
           points: response.pointsAwarded,
           difficulty: matchedSong?.difficulty,
           speedBonus: response.speedBonus,
+          doublePoints: response.doublePoints,
         });
       }
 
@@ -475,6 +496,7 @@ export function App() {
             isCorrect: response.isCorrect,
             pointsAwarded: response.pointsAwarded,
             speedBonus: response.speedBonus,
+            doublePoints: response.doublePoints,
             matchMethod: response.matchMethod,
             submittedAt: response.submittedAt,
           },
@@ -572,6 +594,21 @@ export function App() {
     (isPreviewMode ? data.source === "preview" : data.source !== "preview")
       ? data
       : null;
+  const isLiveDoublePointsDay =
+    activeData !== null &&
+    activeData.status !== "post_broadcast" &&
+    activeData.status !== "pre_broadcast" &&
+    isDoublePointsTime(nowUtcSec);
+  const isFinalDayUi = isPreviewMode ? previewFinalDay : isLiveDoublePointsDay;
+  const isFinalDayPreviewOverride =
+    isPreviewMode && previewFinalDay && !isDoublePointsTime(nowUtcSec);
+
+  useEffect(() => {
+    document.body.classList.toggle("final-day-mode", isFinalDayUi);
+    return () => {
+      document.body.classList.remove("final-day-mode");
+    };
+  }, [isFinalDayUi]);
 
   // Automatically check /api/wrapup once the live broadcast enters post_broadcast
   useEffect(() => {
@@ -626,7 +663,15 @@ export function App() {
           onPlayerUpdated={handlePlayerUpdated}
           isPreviewMode={isPreviewMode}
           onTogglePreview={handleTogglePreview}
+          isDoublePointsDay={isFinalDayUi}
         />
+
+        {isFinalDayUi && (
+          <FinalDayBanner
+            nowUtcSec={nowUtcSec}
+            isPreviewOverride={isFinalDayPreviewOverride}
+          />
+        )}
 
         <TabNav
           activeTab={activeTab}
@@ -647,6 +692,8 @@ export function App() {
               isLoading={previewLoading}
               onJumpToRank={handleJumpToRank}
               onExit={handleExitPreview}
+              isFinalDayPreview={previewFinalDay}
+              onToggleFinalDayPreview={handleToggleFinalDayPreview}
             />
           )}
 
@@ -677,6 +724,7 @@ export function App() {
               playerId={player?.id ?? null}
               attempt={activeData.attempt}
               questionShownAt={activeData.questionShownAt}
+              isDoublePointsDay={isFinalDayUi}
               onAnswerSubmitted={handleAnswerSubmitted}
               onRefreshCurrent={() => {
                 void loadCurrent();
@@ -690,6 +738,7 @@ export function App() {
               nowUtcSec={nowUtcSec}
               nextEventUtc={activeData.nextEventUtc}
               upcomingSong={activeData.upcomingSong}
+              isDoublePointsDay={isFinalDayUi}
               onEnterPreview={handleEnterPreview}
               onOpenWrapup={
                 wrapupData && !wrapupData.isPreview ? handleOpenWrapup : undefined
@@ -710,6 +759,7 @@ export function App() {
             currentPlayerId={player?.id ?? null}
             currentPlayerName={player?.displayName ?? null}
             isDemo={isPreviewMode}
+            isDoublePointsDay={isFinalDayUi}
           />
         </div>
 
@@ -725,6 +775,7 @@ export function App() {
           points={celebration.points}
           difficulty={celebration.difficulty}
           speedBonus={celebration.speedBonus}
+          doublePoints={celebration.doublePoints}
           onDismiss={handleDismissCelebration}
         />
       )}

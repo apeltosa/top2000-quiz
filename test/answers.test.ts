@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { createExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import {
+  ANSWER_GRACE_PERIOD_SEC,
+  DOUBLE_POINTS_END_UTC,
+  DOUBLE_POINTS_START_UTC,
+} from "../src/shared/constants.ts";
 import { buildSchedule } from "../src/shared/schedule-builder.ts";
 import type {
   CurrentSongResponse,
@@ -273,6 +278,7 @@ describe("POST /api/answers & 1-attempt reveal", () => {
       isCorrect: true,
       pointsAwarded: 2,
       speedBonus: false,
+      doublePoints: false,
       officialAnswer: "Saxophone (played by Curtis Amy)",
       matchMethod: "exact",
       submittedAt: song.estimatedStartUtc + 30,
@@ -304,6 +310,7 @@ describe("POST /api/answers & 1-attempt reveal", () => {
       isCorrect: true,
       pointsAwarded: 2,
       speedBonus: false,
+      doublePoints: false,
       matchMethod: "exact",
       submittedAt: song.estimatedStartUtc + 30,
     });
@@ -1438,5 +1445,430 @@ describe("gradeAnswer edge cases (2026 CSV)", () => {
         matchMethod: tc.matchMethod,
       });
     }
+  });
+});
+
+describe("Final day double points (Dec 31 CET)", () => {
+  const noLiveFeedFetch = (): typeof fetch => async () =>
+    new Response(JSON.stringify({ data: [] }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+
+  const FINAL_DAY_SONGS: RawCsvSong[] = [
+    {
+      rank: 254,
+      artist: "Green Day",
+      title: "Boulevard Of Broken Dreams",
+      year: 2004,
+      dateCet: "2026-12-30",
+      timeSlotCet: "23:00-00:00",
+      dateEet: "2026-12-31",
+      timeSlotEet: "00:00-01:00",
+      difficulty: "Easy",
+      question: "Boundary pre-Dec 31 song?",
+      answer: "American Idiot",
+    },
+    {
+      rank: 242,
+      artist: "ABBA",
+      title: "Lay All Your Love On Me",
+      year: 1980,
+      dateCet: "2026-12-31",
+      timeSlotCet: "00:00-01:00",
+      dateEet: "2026-12-31",
+      timeSlotEet: "01:00-02:00",
+      difficulty: "Easy",
+      question: "Dec 31 Easy?",
+      answer: "Super Trouper",
+    },
+    {
+      rank: 241,
+      artist: "Leonard Cohen",
+      title: "Hallelujah",
+      year: 1984,
+      dateCet: "2026-12-31",
+      timeSlotCet: "00:00-01:00",
+      dateEet: "2026-12-31",
+      timeSlotEet: "01:00-02:00",
+      difficulty: "Medium",
+      question: "Dec 31 Medium?",
+      answer: "Various Positions",
+    },
+    {
+      rank: 240,
+      artist: "Marillion",
+      title: "Kayleigh",
+      year: 1985,
+      dateCet: "2026-12-31",
+      timeSlotCet: "00:00-01:00",
+      dateEet: "2026-12-31",
+      timeSlotEet: "01:00-02:00",
+      difficulty: "Hard",
+      question: "Dec 31 Hard?",
+      answer: "Misplaced Childhood",
+    },
+    {
+      rank: 1,
+      artist: "Queen",
+      title: "Bohemian Rhapsody",
+      year: 1975,
+      dateCet: "2026-12-31",
+      timeSlotCet: "23:00-00:00",
+      dateEet: "2027-01-01",
+      timeSlotEet: "00:00-01:00",
+      difficulty: "Easy",
+      question: "Queen album?",
+      answer: "A Night at the Opera",
+    },
+  ];
+
+  const FINAL_SCHEDULED = buildSchedule([
+    ...SAMPLE_SONGS.filter((s) => s.rank !== 1),
+    ...FINAL_DAY_SONGS,
+  ]);
+
+  function finalSong(rank: number) {
+    const found = FINAL_SCHEDULED.find((s) => s.rank === rank);
+    if (!found) {
+      throw new Error(`Missing final song rank ${rank}`);
+    }
+    return found;
+  }
+
+  beforeEach(async () => {
+    await applyTestMigrations(env.DB);
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM question_views"),
+      env.DB.prepare("DELETE FROM answers"),
+      env.DB.prepare("DELETE FROM players"),
+      env.DB.prepare("DELETE FROM live_cache"),
+      env.DB.prepare("DELETE FROM songs"),
+    ]);
+    await seedSongs(FINAL_SCHEDULED, env.DB);
+  });
+
+  it("enforces exact CET midnight boundaries (2026-12-30 23:59:59 CET vs 2026-12-31 00:00:00 CET)", async () => {
+    // 23:59:59 CET -> NOT double points day (1×)
+    const beforeNow = DOUBLE_POINTS_START_UTC - 1;
+    const beforeApp = createApp({
+      now: () => new Date(beforeNow * 1000),
+      fetchLiveFeed: noLiveFeedFetch(),
+    });
+    const player1 = await createTestPlayer(beforeApp, "BeforeMidnight");
+    await env.DB.prepare(
+      `INSERT OR REPLACE INTO live_cache (id, fetched_at, raw_artist, raw_title, matched_rank, status)
+       VALUES (1, ?1, 'Green Day', 'Boulevard Of Broken Dreams', 254, 'matched')`,
+    )
+      .bind(beforeNow)
+      .run();
+
+    const beforeRes = await beforeApp.request(
+      "/api/answers",
+      postJson({ playerId: player1.id, songRank: 254, answer: "American Idiot" }),
+      env,
+      createExecutionContext(),
+    );
+    expect(beforeRes.status).toBe(201);
+    const beforeBody = (await beforeRes.json()) as SubmitAnswerResponse;
+    expect(beforeBody.isCorrect).toBe(true);
+    expect(beforeBody.doublePoints).toBe(false);
+    expect(beforeBody.speedBonus).toBe(false);
+    expect(beforeBody.pointsAwarded).toBe(1);
+
+    // 00:00:00 CET -> IS double points day (2×)
+    const startNow = DOUBLE_POINTS_START_UTC;
+    const startApp = createApp({
+      now: () => new Date(startNow * 1000),
+      fetchLiveFeed: noLiveFeedFetch(),
+    });
+    const player2 = await createTestPlayer(startApp, "AtMidnight");
+    await env.DB.prepare(
+      `INSERT OR REPLACE INTO live_cache (id, fetched_at, raw_artist, raw_title, matched_rank, status)
+       VALUES (1, ?1, 'ABBA', 'Lay All Your Love On Me', 242, 'matched')`,
+    )
+      .bind(startNow)
+      .run();
+
+    const startRes = await startApp.request(
+      "/api/answers",
+      postJson({ playerId: player2.id, songRank: 242, answer: "Super Trouper" }),
+      env,
+      createExecutionContext(),
+    );
+    expect(startRes.status).toBe(201);
+    const startBody = (await startRes.json()) as SubmitAnswerResponse;
+    expect(startBody.isCorrect).toBe(true);
+    expect(startBody.doublePoints).toBe(true);
+    expect(startBody.speedBonus).toBe(false);
+    expect(startBody.pointsAwarded).toBe(2);
+  });
+
+  it("awards 2× base points (2/4/6) without speed bonus and 4× (4/8/12) with speed bonus on Dec 31, and infers doublePoints on read", async () => {
+    const easy = finalSong(242);
+    const medium = finalSong(241);
+    const hard = finalSong(240);
+
+    let nowSec = easy.estimatedStartUtc + 5;
+    const app = createApp({
+      now: () => new Date(nowSec * 1000),
+      fetchLiveFeed: noLiveFeedFetch(),
+    });
+
+    const slowPlayer = await createTestPlayer(app, "SteadyPlayer");
+    const fastPlayer = await createTestPlayer(app, "SpeedyPlayer");
+
+    // Slow player answers without question_views -> 2 / 4 / 6
+    const cases: Array<{ song: typeof easy; answer: string; slowPts: number; fastPts: number }> = [
+      { song: easy, answer: "Super Trouper", slowPts: 2, fastPts: 4 },
+      { song: medium, answer: "Various Positions", slowPts: 4, fastPts: 8 },
+      { song: hard, answer: "Misplaced Childhood", slowPts: 6, fastPts: 12 },
+    ];
+
+    let slowTotal = 0;
+    let fastTotal = 0;
+
+    for (const tc of cases) {
+      nowSec = tc.song.estimatedStartUtc + 5;
+
+      const slowRes = await app.request(
+        "/api/answers",
+        postJson({ playerId: slowPlayer.id, songRank: tc.song.rank, answer: tc.answer }),
+        env,
+        createExecutionContext(),
+      );
+      expect(slowRes.status).toBe(201);
+      const slowBody = (await slowRes.json()) as SubmitAnswerResponse;
+      expect(slowBody.doublePoints).toBe(true);
+      expect(slowBody.speedBonus).toBe(false);
+      expect(slowBody.pointsAwarded).toBe(tc.slowPts);
+      slowTotal += tc.slowPts;
+
+      // Fast player views first, answers 6s later -> speedBonus + doublePoints (4×)
+      await app.request(
+        `/api/current?playerId=${fastPlayer.id}`,
+        undefined,
+        env,
+        createExecutionContext(),
+      );
+      nowSec += 6;
+      const fastRes = await app.request(
+        "/api/answers",
+        postJson({ playerId: fastPlayer.id, songRank: tc.song.rank, answer: tc.answer }),
+        env,
+        createExecutionContext(),
+      );
+      expect(fastRes.status).toBe(201);
+      const fastBody = (await fastRes.json()) as SubmitAnswerResponse;
+      expect(fastBody.doublePoints).toBe(true);
+      expect(fastBody.speedBonus).toBe(true);
+      expect(fastBody.pointsAwarded).toBe(tc.fastPts);
+      fastTotal += tc.fastPts;
+
+      // Verify GET /api/current infers doublePoints: true losslessly
+      const verifySlow = await app.request(
+        `/api/current?playerId=${slowPlayer.id}&at=${tc.song.estimatedStartUtc + 20}`,
+        undefined,
+        env,
+        createExecutionContext(),
+      );
+      const verifySlowBody = (await verifySlow.json()) as CurrentSongResponse;
+      expect(verifySlowBody.isDoublePointsDay).toBe(true);
+      expect(verifySlowBody.attempt?.doublePoints).toBe(true);
+      expect(verifySlowBody.attempt?.speedBonus).toBe(false);
+      expect(verifySlowBody.attempt?.pointsAwarded).toBe(tc.slowPts);
+
+      const verifyFast = await app.request(
+        `/api/current?playerId=${fastPlayer.id}&at=${tc.song.estimatedStartUtc + 20}`,
+        undefined,
+        env,
+        createExecutionContext(),
+      );
+      const verifyFastBody = (await verifyFast.json()) as CurrentSongResponse;
+      expect(verifyFastBody.attempt?.doublePoints).toBe(true);
+      expect(verifyFastBody.attempt?.speedBonus).toBe(true);
+      expect(verifyFastBody.attempt?.pointsAwarded).toBe(tc.fastPts);
+    }
+
+    expect(slowTotal).toBe(12);
+    expect(fastTotal).toBe(24);
+
+    // Wrong answer on Dec 31 -> 0 pts, doublePoints false, speedBonus false
+    const wrongPlayer = await createTestPlayer(app, "WrongFinal");
+    const wrongRes = await app.request(
+      "/api/answers",
+      postJson({ playerId: wrongPlayer.id, songRank: hard.rank, answer: "Nope" }),
+      env,
+      createExecutionContext(),
+    );
+    expect(wrongRes.status).toBe(201);
+    const wrongBody = (await wrongRes.json()) as SubmitAnswerResponse;
+    expect(wrongBody.isCorrect).toBe(false);
+    expect(wrongBody.pointsAwarded).toBe(0);
+    expect(wrongBody.doublePoints).toBe(false);
+    expect(wrongBody.speedBonus).toBe(false);
+
+    // Leaderboard reflects 24 and 12 totals
+    const lbRes = await app.request(
+      "/api/leaderboard",
+      undefined,
+      env,
+      createExecutionContext(),
+    );
+    const lbBody = (await lbRes.json()) as LeaderboardResponse;
+    expect(lbBody.players.map((p) => [p.displayName, p.totalPoints])).toEqual([
+      ["SpeedyPlayer", 24],
+      ["SteadyPlayer", 12],
+      ["WrongFinal", 0],
+    ]);
+  });
+
+  it("awards double points until 23:59:59 CET and stops at midnight CET (2027-01-01 00:00:00 CET)", async () => {
+    // Align #1 Queen's end time with the real Dec 31 finale schedule (23:59:50 CET)
+    await env.DB.prepare(
+      `UPDATE songs SET estimated_start_utc = ?1, estimated_end_utc = ?2 WHERE rank = 1`,
+    )
+      .bind(DOUBLE_POINTS_END_UTC - 355, DOUBLE_POINTS_END_UTC - 10)
+      .run();
+    const queen = {
+      ...finalSong(1),
+      estimatedStartUtc: DOUBLE_POINTS_END_UTC - 355,
+      estimatedEndUtc: DOUBLE_POINTS_END_UTC - 10,
+    };
+
+    // 1 second before midnight CET -> double points + speed bonus (4 pts)
+    const beforeEnd = DOUBLE_POINTS_END_UTC - 1;
+    const beforeApp = createApp({
+      now: () => new Date(beforeEnd * 1000),
+      fetchLiveFeed: noLiveFeedFetch(),
+    });
+    const p1 = await createTestPlayer(beforeApp, "JustInTime");
+    await env.DB.prepare(
+      `INSERT INTO question_views (player_id, song_rank, first_shown_at) VALUES (?1, 1, ?2)`,
+    )
+      .bind(p1.id, beforeEnd - 5)
+      .run();
+    const res1 = await beforeApp.request(
+      "/api/answers",
+      postJson({ playerId: p1.id, songRank: 1, answer: "A Night at the Opera" }),
+      env,
+      createExecutionContext(),
+    );
+    expect(res1.status).toBe(201);
+    const body1 = (await res1.json()) as SubmitAnswerResponse;
+    expect(body1.doublePoints).toBe(true);
+    expect(body1.speedBonus).toBe(true);
+    expect(body1.pointsAwarded).toBe(4);
+
+    // Exactly at midnight CET -> post_broadcast, isDoublePointsDay: false, grace submission gets 1× only
+    const atEnd = DOUBLE_POINTS_END_UTC;
+    expect(atEnd).toBeLessThanOrEqual(queen.estimatedEndUtc + ANSWER_GRACE_PERIOD_SEC);
+    const afterApp = createApp({
+      now: () => new Date(atEnd * 1000),
+      fetchLiveFeed: noLiveFeedFetch(),
+    });
+    const currentRes = await afterApp.request(
+      "/api/current",
+      undefined,
+      env,
+      createExecutionContext(),
+    );
+    const currentBody = (await currentRes.json()) as CurrentSongResponse;
+    expect(currentBody.status).toBe("post_broadcast");
+    expect(currentBody.isDoublePointsDay).toBe(false);
+
+    const p2 = await createTestPlayer(afterApp, "NewYearGrace");
+    const res2 = await afterApp.request(
+      "/api/answers",
+      postJson({ playerId: p2.id, songRank: 1, answer: "A Night at the Opera" }),
+      env,
+      createExecutionContext(),
+    );
+    expect(res2.status).toBe(201);
+    const body2 = (await res2.json()) as SubmitAnswerResponse;
+    expect(body2.doublePoints).toBe(false);
+    expect(body2.speedBonus).toBe(false);
+    expect(body2.pointsAwarded).toBe(1);
+  });
+
+  it("ignores doublePointsPreview for live submissions, honors it for demo submissions, and validates type", async () => {
+    const dec25Song = finalSong(2000); // Medium (2 pts)
+    const app = createApp({
+      now: () => new Date((dec25Song.estimatedStartUtc + 10) * 1000),
+      fetchLiveFeed: noLiveFeedFetch(),
+    });
+    const player = await createTestPlayer(app, "PreviewChecker");
+
+    // Non-boolean validation -> 400
+    const badRes = await app.request(
+      "/api/answers",
+      postJson({
+        playerId: player.id,
+        songRank: 2000,
+        answer: "Saxophone",
+        isDemo: true,
+        doublePointsPreview: "yes",
+      }),
+      env,
+      createExecutionContext(),
+    );
+    expect(badRes.status).toBe(400);
+
+    // Live submission trying to spoof doublePointsPreview: true -> ignored (2 pts, not 4)
+    const spoofRes = await app.request(
+      "/api/answers",
+      postJson({
+        playerId: player.id,
+        songRank: 2000,
+        answer: "Saxophone",
+        isDemo: false,
+        doublePointsPreview: true,
+      }),
+      env,
+      createExecutionContext(),
+    );
+    expect(spoofRes.status).toBe(201);
+    const spoofBody = (await spoofRes.json()) as SubmitAnswerResponse;
+    expect(spoofBody.doublePoints).toBe(false);
+    expect(spoofBody.pointsAwarded).toBe(2);
+
+    // Demo submission with doublePointsPreview: true -> honored (4 pts), isolated from live leaderboard
+    const demoRes = await app.request(
+      "/api/answers",
+      postJson({
+        playerId: player.id,
+        songRank: 2000,
+        answer: "Saxophone",
+        isDemo: true,
+        doublePointsPreview: true,
+      }),
+      env,
+      createExecutionContext(),
+    );
+    expect(demoRes.status).toBe(201);
+    const demoBody = (await demoRes.json()) as SubmitAnswerResponse;
+    expect(demoBody.doublePoints).toBe(true);
+    expect(demoBody.pointsAwarded).toBe(4);
+
+    // Demo GET /api/current reveals doublePoints: true
+    const demoCurrentRes = await app.request(
+      `/api/current?demo=1&rank=2000&playerId=${player.id}`,
+      undefined,
+      env,
+      createExecutionContext(),
+    );
+    const demoCurrent = (await demoCurrentRes.json()) as CurrentSongResponse;
+    expect(demoCurrent.attempt?.doublePoints).toBe(true);
+    expect(demoCurrent.attempt?.pointsAwarded).toBe(4);
+
+    // Live leaderboard still shows 2 pts
+    const liveLbRes = await app.request(
+      "/api/leaderboard?demo=0",
+      undefined,
+      env,
+      createExecutionContext(),
+    );
+    const liveLb = (await liveLbRes.json()) as LeaderboardResponse;
+    expect(liveLb.players[0]?.totalPoints).toBe(2);
   });
 });

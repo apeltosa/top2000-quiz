@@ -4,6 +4,10 @@ import {
   MAX_SONG_DURATION_SEC,
   MIN_RANK,
 } from "../../shared/constants.ts";
+import {
+  inferDoublePointsFromAttempt,
+  isDoublePointsTime,
+} from "../../shared/double-points.ts";
 import type {
   CurrentSongResponse,
   CurrentSource,
@@ -134,6 +138,7 @@ async function lookupAttempt(
          a.speed_bonus,
          a.match_method,
          a.submitted_at,
+         s.points AS song_points,
          s.answer AS official_answer
        FROM answers a
        INNER JOIN songs s ON s.rank = a.song_rank
@@ -141,18 +146,27 @@ async function lookupAttempt(
        LIMIT 1`,
     )
     .bind(playerId, songRank, isDemoInt)
-    .first<AttemptRow & { official_answer: string }>();
+    .first<AttemptRow & { song_points: Points; official_answer: string }>();
 
   if (!row) {
     return { attempt: null, officialAnswer: null };
   }
 
+  const isCorrect = row.is_correct === 1;
+  const speedBonus = row.speed_bonus === 1;
+
   return {
     attempt: {
       submittedText: row.submitted_text,
-      isCorrect: row.is_correct === 1,
+      isCorrect,
       pointsAwarded: row.points_awarded,
-      speedBonus: row.speed_bonus === 1,
+      speedBonus,
+      doublePoints: inferDoublePointsFromAttempt({
+        basePoints: row.song_points,
+        isCorrect,
+        pointsAwarded: row.points_awarded,
+        speedBonus,
+      }),
       matchMethod: row.match_method,
       submittedAt: row.submitted_at,
     },
@@ -280,6 +294,7 @@ async function buildPlayingResponse(params: {
     serverTimeUtc: params.serverTimeUtc,
     broadcastStartUtc: params.broadcastStartUtc,
     broadcastEndUtc: params.broadcastEndUtc,
+    isDoublePointsDay: isDoublePointsTime(params.serverTimeUtc),
     song,
     upcomingSong: params.upcomingRow
       ? toUpcomingSong(params.upcomingRow)
@@ -415,6 +430,7 @@ export function createCurrentRoute(deps: AppDeps = {}) {
         serverTimeUtc,
         broadcastStartUtc: null,
         broadcastEndUtc: null,
+        isDoublePointsDay: false,
         song: null,
         upcomingSong: null,
         nextEventUtc: null,
@@ -437,6 +453,7 @@ export function createCurrentRoute(deps: AppDeps = {}) {
         serverTimeUtc,
         broadcastStartUtc,
         broadcastEndUtc,
+        isDoublePointsDay: isDoublePointsTime(serverTimeUtc),
         song: null,
         upcomingSong: firstSong ? toUpcomingSong(firstSong) : null,
         nextEventUtc: broadcastStartUtc,
@@ -453,6 +470,7 @@ export function createCurrentRoute(deps: AppDeps = {}) {
         serverTimeUtc,
         broadcastStartUtc,
         broadcastEndUtc,
+        isDoublePointsDay: isDoublePointsTime(serverTimeUtc),
         song: null,
         upcomingSong: null,
         nextEventUtc: null,
@@ -570,6 +588,7 @@ export function createCurrentRoute(deps: AppDeps = {}) {
       serverTimeUtc,
       broadcastStartUtc,
       broadcastEndUtc,
+      isDoublePointsDay: isDoublePointsTime(serverTimeUtc),
       song: null,
       upcomingSong: nextRow ? toUpcomingSong(nextRow) : null,
       nextEventUtc: nextRow ? nextRow.estimated_start_utc : broadcastEndUtc,

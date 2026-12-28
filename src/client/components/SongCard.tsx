@@ -1,4 +1,7 @@
-import { SPEED_BONUS_WINDOW_SEC } from "../../shared/constants.ts";
+import {
+  DOUBLE_POINTS_DAY_MULTIPLIER,
+  SPEED_BONUS_WINDOW_SEC,
+} from "../../shared/constants.ts";
 import type {
   CurrentSource,
   PlayerAttempt,
@@ -25,6 +28,7 @@ interface SongCardProps {
   playerId: string | null;
   attempt: PlayerAttempt | null;
   questionShownAt: number | null;
+  isDoublePointsDay?: boolean;
   onAnswerSubmitted: (
     songRank: number,
     submittedText: string,
@@ -41,6 +45,7 @@ export function SongCard({
   playerId,
   attempt,
   questionShownAt,
+  isDoublePointsDay = false,
   onAnswerSubmitted,
   onRefreshCurrent,
 }: SongCardProps) {
@@ -74,10 +79,21 @@ export function SongCard({
         )
       : 0;
   const isSpeedBonusActive = speedBonusRemainingSec > 0;
+  const effectiveBasePoints = isDoublePointsDay
+    ? song.points * DOUBLE_POINTS_DAY_MULTIPLIER
+    : song.points;
+  const upcomingEffectivePoints = upcomingSong
+    ? isDoublePointsDay
+      ? upcomingSong.points * DOUBLE_POINTS_DAY_MULTIPLIER
+      : upcomingSong.points
+    : 0;
 
   return (
     <>
-      <section className="card song-card" aria-label={t.song.sectionLabel}>
+      <section
+        className={`card song-card${isDoublePointsDay ? " song-card-final-day" : ""}`}
+        aria-label={t.song.sectionLabel}
+      >
         <CornerFlourishes variant="gold" />
         <div className="song-meta-row">
           <div className="song-meta-left">
@@ -97,7 +113,12 @@ export function SongCard({
           </div>
           <span className={difficultyClass}>
             {formatDifficulty(t, song.difficulty)} ·{" "}
-            {formatPointsShort(t, song.points)}
+            {formatPointsShort(t, effectiveBasePoints)}
+            {isDoublePointsDay && (
+              <span className="double-points-inline-tag">
+                {t.finalDay.multiplierTag}
+              </span>
+            )}
           </span>
         </div>
 
@@ -145,7 +166,7 @@ export function SongCard({
             <p className="question-label">{t.song.triviaQuestion}</p>
             {speedBonusRemainingSec > 0 && (
               <span
-                className="speed-bonus-badge"
+                className={`speed-bonus-badge${isDoublePointsDay ? " speed-bonus-badge-final-day" : ""}`}
                 role="timer"
                 aria-live="off"
                 aria-label={t.song.speedBonusCountdownAria(
@@ -167,20 +188,25 @@ export function SongCard({
           officialAnswer={song.officialAnswer}
           isDemo={source === "preview"}
           isSpeedBonusActive={isSpeedBonusActive}
+          isDoublePointsDay={isDoublePointsDay}
           onSubmitted={onAnswerSubmitted}
           onRefreshCurrent={onRefreshCurrent}
         />
       </section>
 
       {upcomingSong && (
-        <aside className="upcoming-teaser" aria-label={t.song.upNextAria}>
+        <aside
+          className={`upcoming-teaser${isDoublePointsDay ? " upcoming-teaser-final-day" : ""}`}
+          aria-label={t.song.upNextAria}
+        >
           <p className="upcoming-label">{t.song.upNext}</p>
           <p className="upcoming-title">
             #{upcomingSong.rank} — {upcomingSong.artist} · {upcomingSong.title}
           </p>
           <p className="upcoming-meta">
             {upcomingSong.year} · {formatDifficulty(t, upcomingSong.difficulty)} (
-            {formatPointsShort(t, upcomingSong.points)})
+            {formatPointsShort(t, upcomingEffectivePoints)}
+            {isDoublePointsDay ? ` · ${t.finalDay.multiplierTag}` : ""})
           </p>
         </aside>
       )}

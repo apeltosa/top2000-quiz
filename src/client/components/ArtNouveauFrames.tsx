@@ -438,3 +438,54 @@ export function RadioSalonIcon({
     </div>
   );
 }
+
+export function FinaleStarbursts() {
+  return (
+    <div className="finale-starbursts" aria-hidden="true">
+      <svg
+        className="finale-starburst finale-starburst-left"
+        viewBox="0 0 96 96"
+        width="88"
+        height="88"
+        fill="none"
+      >
+        <path
+          d="M48 6L52 38L48 48L44 38Z M48 90L44 58L48 48L52 58Z M6 48L38 44L48 48L38 52Z M90 48L58 52L48 48L58 44Z"
+          fill="currentColor"
+          opacity="0.82"
+        />
+        <path
+          d="M18 18L42 39L48 48L39 42Z M78 18L57 42L48 48L54 39Z M18 78L39 54L48 48L42 57Z M78 78L54 57L48 48L57 54Z"
+          fill="currentColor"
+          opacity="0.55"
+        />
+        <circle cx="48" cy="48" r="5" fill="#FFF3C8" opacity="0.9" />
+        <circle cx="24" cy="14" r="2.2" fill="#FFF3C8" opacity="0.7" />
+        <circle cx="76" cy="28" r="1.8" fill="currentColor" opacity="0.75" />
+        <circle cx="15" cy="64" r="1.8" fill="currentColor" opacity="0.65" />
+      </svg>
+      <svg
+        className="finale-starburst finale-starburst-right"
+        viewBox="0 0 96 96"
+        width="88"
+        height="88"
+        fill="none"
+      >
+        <path
+          d="M48 6L52 38L48 48L44 38Z M48 90L44 58L48 48L52 58Z M6 48L38 44L48 48L38 52Z M90 48L58 52L48 48L58 44Z"
+          fill="currentColor"
+          opacity="0.82"
+        />
+        <path
+          d="M18 18L42 39L48 48L39 42Z M78 18L57 42L48 48L54 39Z M18 78L39 54L48 48L42 57Z M78 78L54 57L48 48L57 54Z"
+          fill="currentColor"
+          opacity="0.55"
+        />
+        <circle cx="48" cy="48" r="5" fill="#FFF3C8" opacity="0.9" />
+        <circle cx="72" cy="14" r="2.2" fill="#FFF3C8" opacity="0.7" />
+        <circle cx="20" cy="28" r="1.8" fill="currentColor" opacity="0.75" />
+        <circle cx="81" cy="64" r="1.8" fill="currentColor" opacity="0.65" />
+      </svg>
+    </div>
+  );
+}

@@ -119,13 +119,14 @@ describe("Stage 2 Workers AI lenient judge fallback", () => {
     const body = (await submitRes.json()) as SubmitAnswerResponse;
     expect(body).toEqual({
       isCorrect: true,
-      pointsAwarded: 2,
+      pointsAwarded: 4,
       speedBonus: false,
+      doublePoints: true,
       officialAnswer: song.answer,
       matchMethod: "ai",
       submittedAt: song.estimatedStartUtc + 20,
       playerTotals: {
-        totalPoints: 2,
+        totalPoints: 4,
         correctCount: 1,
         answeredCount: 1,
         easyCount: 0,
@@ -160,7 +161,8 @@ describe("Stage 2 Workers AI lenient judge fallback", () => {
     const current = (await currentRes.json()) as CurrentSongResponse;
     expect(current.attempt?.isCorrect).toBe(true);
     expect(current.attempt?.matchMethod).toBe("ai");
-    expect(current.attempt?.pointsAwarded).toBe(2);
+    expect(current.attempt?.doublePoints).toBe(true);
+    expect(current.attempt?.pointsAwarded).toBe(4);
   });
 
   it("defensively parses markdown-fenced, prose-wrapped, direct-string, and object Workers AI responses", async () => {

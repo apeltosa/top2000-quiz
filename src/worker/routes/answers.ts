@@ -4,9 +4,12 @@ import {
   LIVE_CACHE_TTL_SEC,
   MAX_ANSWER_LENGTH,
   MAX_PLAYER_ID_LENGTH,
-  SPEED_BONUS_MULTIPLIER,
   SPEED_BONUS_WINDOW_SEC,
 } from "../../shared/constants.ts";
+import {
+  calculatePointsAwarded,
+  isDoublePointsTime,
+} from "../../shared/double-points.ts";
 import { isRecord } from "../../shared/guards.ts";
 import type {
   Difficulty,
@@ -51,6 +54,7 @@ interface ParsedSubmitBody {
   songRank: number;
   answer: string;
   isDemo: boolean;
+  doublePointsPreview: boolean;
   lang: Language;
 }
 
@@ -117,6 +121,14 @@ async function parseSubmitBody(req: {
     isDemo = record.isDemo;
   }
 
+  let doublePointsPreview = false;
+  if (record.doublePointsPreview !== undefined) {
+    if (typeof record.doublePointsPreview !== "boolean") {
+      return { ok: false, error: "doublePointsPreview must be a boolean" };
+    }
+    doublePointsPreview = record.doublePointsPreview;
+  }
+
   let lang: Language = "en";
   if (record.lang !== undefined) {
     if (typeof record.lang !== "string") {
@@ -137,6 +149,7 @@ async function parseSubmitBody(req: {
       songRank: record.songRank,
       answer,
       isDemo,
+      doublePointsPreview,
       lang,
     },
   };
@@ -197,7 +210,8 @@ export function createAnswersRoute(deps: AppDeps = {}) {
       );
     }
 
-    const { playerId, songRank, answer, isDemo, lang } = parsed.data;
+    const { playerId, songRank, answer, isDemo, doublePointsPreview, lang } =
+      parsed.data;
     const isDemoInt: 0 | 1 = isDemo ? 1 : 0;
     const submittedAt = Math.floor(now().getTime() / 1000);
     const db = c.env.DB;
@@ -323,11 +337,16 @@ export function createAnswersRoute(deps: AppDeps = {}) {
       }
     }
     const speedBonusInt = speedBonus ? 1 : 0;
-    const pointsAwarded = isCorrect
-      ? speedBonus
-        ? song.points * SPEED_BONUS_MULTIPLIER
-        : song.points
-      : 0;
+    const isDoubleDayActive = isDemo
+      ? isDoublePointsTime(submittedAt) || doublePointsPreview
+      : isDoublePointsTime(submittedAt);
+    const doublePoints = isCorrect && isDoubleDayActive;
+    const pointsAwarded = calculatePointsAwarded({
+      basePoints: song.points,
+      isCorrect,
+      doublePoints,
+      speedBonus,
+    });
 
     try {
       await db
@@ -369,6 +388,7 @@ export function createAnswersRoute(deps: AppDeps = {}) {
       isCorrect,
       pointsAwarded,
       speedBonus,
+      doublePoints,
       officialAnswer,
       matchMethod,
       submittedAt,

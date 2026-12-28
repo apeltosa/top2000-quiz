@@ -17,6 +17,7 @@ export interface LeaderboardViewProps {
   currentPlayerId: string | null;
   currentPlayerName?: string | null;
   isDemo?: boolean;
+  isDoublePointsDay?: boolean;
 }
 
 function podiumSlotOrder(players: LeaderboardEntry[]): LeaderboardEntry[] {
@@ -33,6 +34,7 @@ export function LeaderboardView({
   currentPlayerId,
   currentPlayerName,
   isDemo = false,
+  isDoublePointsDay = false,
 }: LeaderboardViewProps) {
   const { locale, t } = useI18n();
   const [players, setPlayers] = useState<LeaderboardEntry[] | null>(null);
@@ -128,7 +130,7 @@ export function LeaderboardView({
 
   return (
     <section
-      className="card leaderboard-card"
+      className={`card leaderboard-card${isDoublePointsDay ? " leaderboard-card-final-day" : ""}`}
       aria-label={t.leaderboard.sectionLabel}
     >
       <CornerFlourishes variant="gold" />
@@ -140,6 +142,11 @@ export function LeaderboardView({
           <h2 className="leaderboard-title">
             {isDemo ? t.leaderboard.demoTitle : t.leaderboard.liveTitle}
           </h2>
+          {isDoublePointsDay && (
+            <span className="leaderboard-final-day-badge" role="status">
+              <span aria-hidden="true">✦</span> {t.finalDay.leaderboardBadge}
+            </span>
+          )}
         </div>
         <div className="leaderboard-header-actions">
           <button

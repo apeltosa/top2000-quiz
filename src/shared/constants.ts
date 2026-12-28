@@ -17,6 +17,11 @@ export const MAX_RANK = 2000;
 export const ANSWER_GRACE_PERIOD_SEC = 15;
 export const SPEED_BONUS_WINDOW_SEC = 15;
 export const SPEED_BONUS_MULTIPLIER = 2;
+export const DOUBLE_POINTS_DAY_MULTIPLIER = 2;
+/** Dec 31, 2026 00:00:00 CET (UTC+01:00) in Unix epoch seconds. */
+export const DOUBLE_POINTS_START_UTC = Date.UTC(2026, 11, 30, 23, 0, 0) / 1000;
+/** Jan 1, 2027 00:00:00 CET (UTC+01:00) in Unix epoch seconds (exclusive). */
+export const DOUBLE_POINTS_END_UTC = Date.UTC(2026, 11, 31, 23, 0, 0) / 1000;
 export const LIVE_CACHE_TTL_SEC = 15;
 export const LIVE_STICKY_MAX_AGE_SEC = 300;
 

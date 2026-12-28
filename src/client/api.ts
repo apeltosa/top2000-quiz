@@ -87,6 +87,7 @@ export interface SubmitAnswerOptions {
   songRank: number;
   answer: string;
   isDemo?: boolean;
+  doublePointsPreview?: boolean;
   lang?: Language;
   signal?: AbortSignal;
 }
@@ -105,6 +106,9 @@ export async function submitAnswer(
       songRank: options.songRank,
       answer: options.answer,
       isDemo: options.isDemo ?? false,
+      ...(options.isDemo && options.doublePointsPreview
+        ? { doublePointsPreview: true }
+        : {}),
       ...(options.lang ? { lang: options.lang } : {}),
     }),
     signal: options.signal,
