@@ -276,25 +276,41 @@ export async function computeWrapupData(params: {
     winners: pickMaxWinners(playerRows, (r) => r.speed_bonus_count, getFirstName),
   };
 
-  // 2. Sharp Shooter: fewest wrong answers (min 10 answers if anyone reached 10, else >= 1)
+  // 2. Sharp Shooter: highest correct/answered ratio (min 10 answers if anyone reached 10, else >= 1)
   const threshold = playerRows.some((r) => r.answered_count >= SHARP_SHOOTER_MIN_ANSWERS)
     ? SHARP_SHOOTER_MIN_ANSWERS
     : 1;
-  const eligibleShooters = playerRows.filter((r) => r.answered_count >= threshold);
+  const eligibleShooters = playerRows.filter(
+    (r) => r.answered_count >= threshold && r.correct_count > 0,
+  );
   let sharpShooterWinners: WrapupAwardWinner[] = [];
   if (eligibleShooters.length > 0) {
-    const minWrong = Math.min(...eligibleShooters.map((r) => r.wrong_count));
-    const leastWrong = eligibleShooters.filter((r) => r.wrong_count === minWrong);
-    const maxCorrect = Math.max(...leastWrong.map((r) => r.correct_count));
-    sharpShooterWinners = leastWrong
+    let bestShooters: WrapupPlayerRow[] = [eligibleShooters[0]!];
+    for (let i = 1; i < eligibleShooters.length; i += 1) {
+      const candidate = eligibleShooters[i]!;
+      const leader = bestShooters[0]!;
+      // Exact integer cross-multiplication avoids floating-point rounding bugs.
+      const diff =
+        candidate.correct_count * leader.answered_count -
+        leader.correct_count * candidate.answered_count;
+      if (diff > 0) {
+        bestShooters = [candidate];
+      } else if (diff === 0) {
+        bestShooters.push(candidate);
+      }
+    }
+    const maxCorrect = Math.max(...bestShooters.map((r) => r.correct_count));
+    sharpShooterWinners = bestShooters
       .filter((r) => r.correct_count === maxCorrect)
-      .map((row) =>
-        toAwardWinner(
+      .map((row) => {
+        const accuracyPct =
+          Math.round((row.correct_count / row.answered_count) * 1000) / 10;
+        return toAwardWinner(
           row,
           getFirstName(row.player_id, row.display_name),
-          row.wrong_count,
-        ),
-      );
+          accuracyPct,
+        );
+      });
   }
   const sharpShooter: WrapupAward = {
     id: "sharp_shooter",
@@ -467,7 +483,7 @@ export function buildMockWrapupData(params: {
             playerId: "mock-player-4",
             displayName: "Precision Petra",
             firstName: "Petra",
-            statValue: 3,
+            statValue: 95.6,
             answeredCount: 68,
             correctCount: 65,
           },

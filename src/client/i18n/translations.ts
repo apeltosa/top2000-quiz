@@ -233,7 +233,7 @@ export interface Translations {
         kicker: string;
         title: string;
         subtitle: string;
-        stat: (wrongCount: number) => string;
+        stat: (accuracyPct: number) => string;
         accuracy: (correct: number, total: number) => string;
         thresholdNote: (minAnswers: number) => string;
       };
@@ -557,8 +557,9 @@ export const TRANSLATIONS: Record<Language, Translations> = {
         sharpShooter: {
           kicker: "Special Prize",
           title: "Sharp Shooter",
-          subtitle: "Steadiest aim with the fewest wrong answers submitted.",
-          stat: (wrongCount) => `${wrongCount} wrong ${wrongCount === 1 ? "answer" : "answers"}`,
+          subtitle: "Steadiest aim with the highest accuracy rate.",
+          stat: (accuracyPct) =>
+            `${Number.isInteger(accuracyPct) ? accuracyPct : accuracyPct.toFixed(1)}% accuracy`,
           accuracy: (correct, total) => `${correct}/${total} correct`,
           thresholdNote: (minAnswers) => `Minimum ${minAnswers} ${minAnswers === 1 ? "answer" : "answers"} to qualify`,
         },
@@ -883,8 +884,9 @@ export const TRANSLATIONS: Record<Language, Translations> = {
         sharpShooter: {
           kicker: "Speciale Prijs",
           title: "Scherpschutter",
-          subtitle: "De vaste hand met de minste foute antwoorden.",
-          stat: (wrongCount) => `${wrongCount} ${wrongCount === 1 ? "fout antwoord" : "foute antwoorden"}`,
+          subtitle: "De vaste hand met het hoogste percentage goede antwoorden.",
+          stat: (accuracyPct) =>
+            `${Number.isInteger(accuracyPct) ? accuracyPct : accuracyPct.toFixed(1).replace(".", ",")}% raak`,
           accuracy: (correct, total) => `${correct}/${total} goed`,
           thresholdNote: (minAnswers) => `Minimaal ${minAnswers} ${minAnswers === 1 ? "antwoord" : "antwoorden"} om mee te doen`,
         },

@@ -390,10 +390,10 @@ describe("GET /api/wrapup", () => {
       ["Bob Speed", 3],
     ]);
 
-    // Sharp Shooter -> Bob (0 wrong out of 10; threshold = 10 excludes Carol's 0 wrong out of 1)
+    // Sharp Shooter -> Bob (100% accuracy: 10/10; threshold = 10 excludes Carol's 1/1)
     expect(body.awards.sharpShooter.minAnswersThreshold).toBe(10);
     expect(body.awards.sharpShooter.winners.map((w) => [w.displayName, w.statValue])).toEqual([
-      ["Bob Speed", 0],
+      ["Bob Speed", 100],
     ]);
 
     // True Grit -> Alice (12 total answers)
@@ -456,9 +456,136 @@ describe("GET /api/wrapup", () => {
     const body = (await res.json()) as WrapupResponse;
 
     expect(body.awards.sharpShooter.minAnswersThreshold).toBe(1);
-    // Both have 0 wrong; tie-breaker picks most correct (Two Right: 2/2 beats One Right: 1/1)
-    expect(body.awards.sharpShooter.winners.map((w) => w.displayName)).toEqual([
-      "Two Right",
+    // Both have 100% accuracy; tie-breaker picks most correct (Two Right: 2/2 beats One Right: 1/1)
+    expect(body.awards.sharpShooter.winners.map((w) => [w.displayName, w.statValue])).toEqual([
+      ["Two Right", 100],
     ]);
+  });
+
+  it("ranks Sharp Shooter by highest correct/total ratio, breaks exact ratio ties by correctCount, and excludes 0% accuracy", async () => {
+    const extraSongs: RawCsvSong[] = Array.from({ length: 8 }, (_, idx) => {
+      const rank = 1988 - idx;
+      return {
+        rank,
+        artist: `Artist ${rank}`,
+        title: `Song ${rank}`,
+        year: 2000 + idx,
+        dateCet: "2026-12-25",
+        timeSlotCet: "01:00-02:00",
+        dateEet: "2026-12-25",
+        timeSlotEet: "02:00-03:00",
+        difficulty: "Easy",
+        question: `Question ${rank}?`,
+        answer: `Answer ${rank}`,
+      };
+    });
+    await seedSongs(buildSchedule(extraSongs), env.DB);
+
+    const postEndApp = createApp({
+      now: () => new Date((BROADCAST_END_SEC + 10) * 1000),
+    });
+
+    // 1. Higher ratio with more absolute wrong answers wins (17/20 = 85%, 3 wrong vs 8/10 = 80%, 2 wrong)
+    await insertPlayer("twenty", "Ratio Winner", 100);
+    await insertPlayer("ten", "Fewer Wrong", 101);
+    for (let i = 0; i < 20; i++) {
+      await insertAnswer({
+        playerId: "twenty",
+        songRank: 2000 - i,
+        submittedText: i < 17 ? "ok" : "no",
+        isCorrect: i < 17 ? 1 : 0,
+        pointsAwarded: i < 17 ? 1 : 0,
+        matchMethod: i < 17 ? "exact" : "none",
+      });
+    }
+    for (let i = 0; i < 10; i++) {
+      await insertAnswer({
+        playerId: "ten",
+        songRank: 2000 - i,
+        submittedText: i < 8 ? "ok" : "no",
+        isCorrect: i < 8 ? 1 : 0,
+        pointsAwarded: i < 8 ? 1 : 0,
+        matchMethod: i < 8 ? "exact" : "none",
+      });
+    }
+
+    const ratioRes = await postEndApp.request(
+      "/api/wrapup",
+      undefined,
+      makeBindings(PREVIEW_TOKEN),
+      createExecutionContext(),
+    );
+    expect(ratioRes.status).toBe(200);
+    const ratioBody = (await ratioRes.json()) as WrapupResponse;
+    expect(ratioBody.awards.sharpShooter.winners.map((w) => [w.displayName, w.statValue])).toEqual([
+      ["Ratio Winner", 85],
+    ]);
+
+    // 2. Exact ratio tie breaks by highest correctCount (18/20 = 90% beats 9/10 = 90%)
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM answers"),
+      env.DB.prepare("DELETE FROM players"),
+    ]);
+    await insertPlayer("tie-high", "Eighteen of Twenty", 100);
+    await insertPlayer("tie-low", "Nine of Ten", 101);
+    for (let i = 0; i < 20; i++) {
+      await insertAnswer({
+        playerId: "tie-high",
+        songRank: 2000 - i,
+        submittedText: i < 18 ? "ok" : "no",
+        isCorrect: i < 18 ? 1 : 0,
+        pointsAwarded: i < 18 ? 1 : 0,
+        matchMethod: i < 18 ? "exact" : "none",
+      });
+    }
+    for (let i = 0; i < 10; i++) {
+      await insertAnswer({
+        playerId: "tie-low",
+        songRank: 2000 - i,
+        submittedText: i < 9 ? "ok" : "no",
+        isCorrect: i < 9 ? 1 : 0,
+        pointsAwarded: i < 9 ? 1 : 0,
+        matchMethod: i < 9 ? "exact" : "none",
+      });
+    }
+
+    const tieRes = await postEndApp.request(
+      "/api/wrapup",
+      undefined,
+      makeBindings(PREVIEW_TOKEN),
+      createExecutionContext(),
+    );
+    expect(tieRes.status).toBe(200);
+    const tieBody = (await tieRes.json()) as WrapupResponse;
+    expect(tieBody.awards.sharpShooter.winners.map((w) => [w.displayName, w.statValue])).toEqual([
+      ["Eighteen of Twenty", 90],
+    ]);
+
+    // 3. 0% accuracy (0/10) yields no winner
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM answers"),
+      env.DB.prepare("DELETE FROM players"),
+    ]);
+    await insertPlayer("zero-pct", "All Wrong", 100);
+    for (let i = 0; i < 10; i++) {
+      await insertAnswer({
+        playerId: "zero-pct",
+        songRank: 2000 - i,
+        submittedText: "no",
+        isCorrect: 0,
+        pointsAwarded: 0,
+        matchMethod: "none",
+      });
+    }
+
+    const zeroRes = await postEndApp.request(
+      "/api/wrapup",
+      undefined,
+      makeBindings(PREVIEW_TOKEN),
+      createExecutionContext(),
+    );
+    expect(zeroRes.status).toBe(200);
+    const zeroBody = (await zeroRes.json()) as WrapupResponse;
+    expect(zeroBody.awards.sharpShooter.winners).toEqual([]);
   });
 });
