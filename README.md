@@ -4,7 +4,7 @@ A mobile-friendly, real-time trivia web app for family and friends across time z
 
 ## Features
 
-- **Live Radio Sync with Schedule Fallback**: Matches the currently playing track from NPO Radio 2's live feed (`NPO_LIVE_FEED_URL`, default `https://www.nporadio2.nl/api/tracks`) with D1 caching (`live_cache`, 15s TTL, sticky cache, monotonic rank guard) and automatically falls back to the enriched 2026 broadcast schedule (hourly fallback estimates start at `:05` past).
+- **Live Radio Sync with Schedule Fallback**: Matches the currently playing track from NPO Radio 2's live feed (`NPO_LIVE_FEED_URL`, default `https://www.nporadio2.nl/api/tracks`) with D1 caching (`live_cache`, 15s TTL, sticky cache, monotonic rank guard) and automatically falls back to the enriched 2026 broadcast schedule (hourly fallback estimates span `:06:30`–`:56:00`, with the Dec 31 finale running to midnight).
 - **Lenient Bilingual Answer Grading**:
   - **Stage 1 — Deterministic matcher** (`src/worker/services/grader.ts`): text normalization, parenthetical/slash/quoted/numeric variants, Damerau-Levenshtein fuzzy matching (≥ 0.80 with `ph`/`f` phonetic folding), and significant partial-token matching against both English and Dutch answers.
   - **Stage 2 — AI judge fallback** (`src/worker/services/ai-judge.ts`): Cloudflare Workers AI (`@cf/meta/llama-3.3-70b-instruct-fp8-fast`) evaluates paraphrases, synonyms, abbreviations, and cross-language answers.

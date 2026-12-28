@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { DEFAULT_HOUR_START_OFFSET_SEC } from "../src/shared/constants.ts";
 import type {
   CurrentSongResponse,
   LeaderboardResponse,
@@ -122,7 +123,8 @@ describe("Preview / Time-Travel mode (demo=1)", () => {
   });
 
   it("isolates demo answers, officialAnswer reveal, duplicate checks, and leaderboards from live mode", async () => {
-    const song2000StartSec = Date.UTC(2026, 11, 24, 23, 5, 0) / 1000;
+    const song2000StartSec =
+      Date.UTC(2026, 11, 24, 23, 0, 0) / 1000 + DEFAULT_HOUR_START_OFFSET_SEC;
     const preApp = createApp({ now: () => PRE_BROADCAST_DATE });
 
     // Create a player

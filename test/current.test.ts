@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { createExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { DEFAULT_HOUR_START_OFFSET_SEC } from "../src/shared/constants.ts";
 import {
   buildSchedule,
   generateSeedSql,
@@ -105,9 +106,9 @@ describe("GET /api/current", () => {
     await seedSongs(buildSchedule(SAMPLE_SONGS), env.DB);
     const app = createApp();
 
-    // 60 seconds into #2000 (starts at 2026-12-24T23:05:00Z)
+    // 60 seconds into #2000 (starts at 2026-12-24T23:06:30Z)
     const res = await app.request(
-      "/api/current?at=2026-12-24T23:06:00Z",
+      "/api/current?at=2026-12-24T23:07:30Z",
       undefined,
       env,
       createExecutionContext(),
@@ -133,7 +134,7 @@ describe("GET /api/current", () => {
     expect(JSON.stringify(body)).not.toContain("Curtis Amy");
   });
 
-  it("returns intermission during the first 5 minutes of the hour before the :05 start", async () => {
+  it("returns intermission during the first 6.5 minutes of the hour before the :06:30 start", async () => {
     await seedSongs(buildSchedule(SAMPLE_SONGS), env.DB);
     const app = createApp();
 
@@ -150,7 +151,7 @@ describe("GET /api/current", () => {
     expect(body.source).toBe("schedule");
     expect(body.song).toBeNull();
     expect(body.upcomingSong?.rank).toBe(2000);
-    expect(body.nextEventUtc).toBe(Date.UTC(2026, 11, 24, 23, 5, 0) / 1000);
+    expect(body.nextEventUtc).toBe(Date.UTC(2026, 11, 24, 23, 6, 30) / 1000);
   });
 
   it("returns intermission during end-of-hour trailing remainder with next song", async () => {
@@ -529,10 +530,10 @@ describe("GET /api/current", () => {
       "SELECT estimated_start_utc FROM songs WHERE rank = 1999",
     ).first<{ estimated_start_utc: number }>();
     expect(updated2000?.estimated_start_utc).toBe(
-      old2000.estimatedStartUtc + 300,
+      old2000.estimatedStartUtc + DEFAULT_HOUR_START_OFFSET_SEC,
     );
     expect(updated1999?.estimated_start_utc).toBe(
-      old1999.estimatedStartUtc + 300,
+      old1999.estimatedStartUtc + DEFAULT_HOUR_START_OFFSET_SEC,
     );
 
     const answerRow = await env.DB.prepare(
@@ -574,7 +575,7 @@ describe("GET /api/current", () => {
 
   it("uses indexed plans without temp B-trees for bounds, active song, and upcoming song queries", async () => {
     await seedFullSchedule(env.DB);
-    const nowSec = Date.UTC(2026, 11, 24, 23, 6, 0) / 1000;
+    const nowSec = Date.UTC(2026, 11, 24, 23, 7, 0) / 1000;
 
     const boundsPlan = await env.DB.prepare(
       `EXPLAIN QUERY PLAN SELECT

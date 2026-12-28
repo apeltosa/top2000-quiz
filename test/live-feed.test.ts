@@ -275,12 +275,12 @@ describe("NPO Radio 2 live feed integration", () => {
   });
 
   it("matches songs in adjacent ±1 CET hourly slots and rejects ±2 slot songs", async () => {
-    // At 2026-12-25T00:06:00Z (01:06 CET), current slot is 01:00-02:00 CET.
+    // At 2026-12-25T00:07:00Z (01:07 CET), current slot is 01:00-02:00 CET.
     // -1 slot: 00:00-01:00 (#2000 The Doors)
     // +1 slot: 02:00-03:00 (#1995 Smashing Pumpkins)
     // +2 slot: 03:00-04:00 (#1994 Queen) -> must NOT match
     const prevApp = createApp({
-      now: () => new Date("2026-12-25T00:06:00Z"),
+      now: () => new Date("2026-12-25T00:07:00Z"),
       fetchLiveFeed: vi
         .fn<typeof fetch>()
         .mockResolvedValue(jsonResponse({ artist: "The Doors", title: "Touch Me" })),
@@ -293,7 +293,7 @@ describe("NPO Radio 2 live feed integration", () => {
 
     await env.DB.prepare("DELETE FROM live_cache").run();
     const nextApp = createApp({
-      now: () => new Date("2026-12-25T00:06:00Z"),
+      now: () => new Date("2026-12-25T00:07:00Z"),
       fetchLiveFeed: vi.fn<typeof fetch>().mockResolvedValue(
         jsonResponse({
           nowPlaying: { artist: "Smashing Pumpkins", title: "Disarm" },
@@ -306,7 +306,7 @@ describe("NPO Radio 2 live feed integration", () => {
 
     await env.DB.prepare("DELETE FROM live_cache").run();
     const tooFarApp = createApp({
-      now: () => new Date("2026-12-25T00:06:00Z"),
+      now: () => new Date("2026-12-25T00:07:00Z"),
       fetchLiveFeed: vi
         .fn<typeof fetch>()
         .mockResolvedValue(
@@ -333,7 +333,7 @@ describe("NPO Radio 2 live feed integration", () => {
     );
 
     const app = createApp({
-      now: () => new Date("2026-12-25T00:06:00Z"),
+      now: () => new Date("2026-12-25T00:07:00Z"),
       fetchLiveFeed,
     });
 
@@ -345,7 +345,7 @@ describe("NPO Radio 2 live feed integration", () => {
   });
 
   it("falls back to schedule on non-TOP-2000 items (news/ads) and caches the miss for 15s", async () => {
-    let currentMs = Date.parse("2026-12-25T00:06:00Z");
+    let currentMs = Date.parse("2026-12-25T00:07:00Z");
     const fetchLiveFeed = vi.fn<typeof fetch>().mockResolvedValue(
       jsonResponse({
         data: [
@@ -393,7 +393,7 @@ describe("NPO Radio 2 live feed integration", () => {
       await env.DB.prepare("DELETE FROM live_cache").run();
       const fetchLiveFeed = vi.fn<typeof fetch>().mockImplementation(impl);
       const app = createApp({
-        now: () => new Date("2026-12-25T00:06:00Z"),
+        now: () => new Date("2026-12-25T00:07:00Z"),
         fetchLiveFeed,
       });
 
@@ -427,7 +427,7 @@ describe("NPO Radio 2 live feed integration", () => {
     expect(postBody.source).toBe("schedule");
 
     const explicitAtRes = await preApp.request(
-      "/api/current?at=2026-12-25T00:06:00Z",
+      "/api/current?at=2026-12-25T00:07:00Z",
       undefined,
       env,
       createExecutionContext(),
@@ -512,7 +512,7 @@ describe("NPO Radio 2 live feed integration", () => {
     );
 
     const app1 = createApp({
-      now: () => new Date("2026-12-25T00:06:00Z"),
+      now: () => new Date("2026-12-25T00:07:00Z"),
       fetchLiveFeed: fetchWithHeader,
     });
     const body1 = (await (await getCurrent(app1)).json()) as CurrentSongResponse;
@@ -534,7 +534,7 @@ describe("NPO Radio 2 live feed integration", () => {
       }),
     );
     const app2 = createApp({
-      now: () => new Date("2026-12-25T00:06:00Z"),
+      now: () => new Date("2026-12-25T00:07:00Z"),
       fetchLiveFeed: fetchWithoutHeader,
     });
     const body2 = (await (await getCurrent(app2)).json()) as CurrentSongResponse;
@@ -623,7 +623,7 @@ describe("NPO Radio 2 live feed integration", () => {
     );
 
     const app = createApp({
-      now: () => new Date("2026-12-24T23:06:00Z"),
+      now: () => new Date("2026-12-24T23:07:00Z"),
       fetchLiveFeed,
     });
 
@@ -650,7 +650,7 @@ describe("NPO Radio 2 live feed integration", () => {
     );
 
     const app = createApp({
-      now: () => new Date("2026-12-24T23:06:00Z"),
+      now: () => new Date("2026-12-24T23:07:00Z"),
       fetchLiveFeed,
     });
 
@@ -814,7 +814,7 @@ describe("NPO Radio 2 live feed integration", () => {
     expect(answerBody.isCorrect).toBe(true);
 
     // Advance past LIVE_STICKY_MAX_AGE_SEC from the original confirmed match (matched_at was NOT bumped).
-    // At 00:11:01Z (01:11:01 CET), the static schedule is on #1997 (01:09:05-01:12:55 CET).
+    // At 00:11:01Z (01:11:01 CET), the static schedule is on #1997 (01:10:35-01:14:25 CET).
     currentMs =
       Date.parse("2026-12-25T00:06:00Z") + (LIVE_STICKY_MAX_AGE_SEC + 1) * 1000;
     const expired = (await (await getCurrent(app)).json()) as CurrentSongResponse;

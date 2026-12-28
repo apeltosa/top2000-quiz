@@ -1,15 +1,18 @@
 import {
   CET_OFFSET_SEC,
+  DEFAULT_HOUR_END_OFFSET_SEC,
   DEFAULT_HOUR_START_OFFSET_SEC,
   DEFAULT_SONG_DURATION_SEC,
   DEFAULT_TALK_GAP_SEC,
   HOUR_SECONDS,
   MAX_SONG_DURATION_SEC,
+  MIN_RANK,
   MIN_SONG_DURATION_SEC,
 } from "./constants.ts";
 import type { Difficulty, Points, RawCsvSong, ScheduledSong } from "./types.ts";
 
 export {
+  DEFAULT_HOUR_END_OFFSET_SEC,
   DEFAULT_HOUR_START_OFFSET_SEC,
   DEFAULT_SONG_DURATION_SEC,
   DEFAULT_TALK_GAP_SEC,
@@ -314,17 +317,19 @@ export interface BuildScheduleOptions {
   defaultDurationSec?: number;
   talkGapSec?: number;
   hourStartOffsetSec?: number;
+  hourEndOffsetSec?: number;
   durationLookup?: (song: RawCsvSong) => number | undefined;
 }
 
 /**
  * Assigns sequential UTC song windows within each CET hourly slot (ordered
- * descending by rank). The first song of each hour starts at `hourStartOffsetSec`
- * past the full hour (default 300s / `:05`). If total durations plus talk gaps
- * exceed the remaining slot span (`slotSpan - startOffsetSec`, i.e. 3300s for a
- * 1-hour slot), durations and gaps are scaled proportionally so every song fits
- * inside the hour. Trailing remainder after the final song acts as end-of-hour
- * intermission.
+ * descending by rank). Regular hours span `:06:30`–`:56:00` by default
+ * (`hourStartOffsetSec = 390`, `hourEndOffsetSec = 240`, `2970s` playable span).
+ * When `hourEndOffsetSec` is omitted, the `#1` New Year's Eve finale slot uses
+ * `0` end offset so the countdown runs up to midnight. If total durations plus
+ * talk gaps exceed the playable span, durations and gaps are scaled
+ * proportionally so every song fits inside the window. Trailing remainder after
+ * the final song acts as end-of-hour intermission.
  */
 export function buildSchedule(
   rows: RawCsvSong[],
@@ -335,6 +340,8 @@ export function buildSchedule(
   const talkGapSec = options.talkGapSec ?? DEFAULT_TALK_GAP_SEC;
   const rawStartOffsetSec =
     options.hourStartOffsetSec ?? DEFAULT_HOUR_START_OFFSET_SEC;
+  const rawEndOffsetSec =
+    options.hourEndOffsetSec ?? DEFAULT_HOUR_END_OFFSET_SEC;
 
   const groups = new Map<
     string,
@@ -368,7 +375,16 @@ export function buildSchedule(
     const startOffsetSec = Number.isFinite(rawStartOffsetSec)
       ? Math.max(0, Math.min(Math.round(rawStartOffsetSec), Math.max(0, slotSpan - 1)))
       : 0;
-    const availableSpan = slotSpan - startOffsetSec;
+    const isFinaleSlot =
+      options.hourEndOffsetSec === undefined &&
+      songsInHour.some((song) => song.rank === MIN_RANK);
+    const effectiveRawEndOffsetSec = isFinaleSlot ? 0 : rawEndOffsetSec;
+    const maxEndOffset = Math.max(0, slotSpan - startOffsetSec - 1);
+    const endOffsetSec = Number.isFinite(effectiveRawEndOffsetSec)
+      ? Math.max(0, Math.min(Math.round(effectiveRawEndOffsetSec), maxEndOffset))
+      : 0;
+    const slotPlayableEndUtc = group.slotEndUtc - endOffsetSec;
+    const availableSpan = slotSpan - startOffsetSec - endOffsetSec;
 
     const rawDurations = songsInHour.map((song) => {
       const candidate = options.durationLookup?.(song);
@@ -416,7 +432,7 @@ export function buildSchedule(
       const durationSec = durations[i]!;
       const estimatedStartUtc = cursor;
       const estimatedEndUtc = Math.min(
-        group.slotEndUtc,
+        slotPlayableEndUtc,
         estimatedStartUtc + durationSec,
       );
 

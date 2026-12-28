@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  DEFAULT_HOUR_END_OFFSET_SEC,
   DEFAULT_HOUR_START_OFFSET_SEC,
   DEFAULT_SONG_DURATION_SEC,
   DEFAULT_TALK_GAP_SEC,
@@ -194,8 +195,8 @@ describe("buildSchedule", () => {
     expect(scheduled[2]!.estimatedEndUtc).toBeLessThan(scheduled[2]!.slotEndUtc);
   });
 
-  it("proportionally scales song durations and gaps when a slot exceeds the playable window (3300s)", () => {
-    // 16 songs * 230s + 15 * 15s = 3905s > 3300s
+  it("proportionally scales song durations and gaps when a slot exceeds the playable window (2970s)", () => {
+    // 16 songs * 230s + 15 * 15s = 3905s > 2970s
     const songs: RawCsvSong[] = Array.from({ length: 16 }, (_, i) =>
       makeSong({
         rank: 1988 - i,
@@ -216,7 +217,9 @@ describe("buildSchedule", () => {
       expect(current.estimatedStartUtc).toBeGreaterThanOrEqual(
         current.slotStartUtc + DEFAULT_HOUR_START_OFFSET_SEC,
       );
-      expect(current.estimatedEndUtc).toBeLessThanOrEqual(current.slotEndUtc);
+      expect(current.estimatedEndUtc).toBeLessThanOrEqual(
+        current.slotEndUtc - DEFAULT_HOUR_END_OFFSET_SEC,
+      );
       if (i > 0) {
         expect(current.estimatedStartUtc).toBeGreaterThanOrEqual(
           scheduled[i - 1]!.estimatedEndUtc,
@@ -291,8 +294,8 @@ describe("buildSchedule", () => {
     expect(sql).toContain(`, 190, ${firstSongStart}, ${firstSongStart + 190},`);
   });
 
-  it("does not scale when total durations plus gaps equal exactly 3300s", () => {
-    // 3 songs: 1090 + 15 + 1090 + 15 + 1090 = 3300
+  it("does not scale when total durations plus gaps equal exactly 2970s", () => {
+    // 3 songs: 980 + 15 + 980 + 15 + 980 = 2970
     const songs = [
       makeSong({ rank: 300 }),
       makeSong({ rank: 299 }),
@@ -300,22 +303,24 @@ describe("buildSchedule", () => {
     ];
 
     const scheduled = buildSchedule(songs, {
-      durationLookup: () => 1090,
+      durationLookup: () => 980,
       talkGapSec: 15,
     });
 
-    expect(scheduled.map((s) => s.durationSec)).toEqual([1090, 1090, 1090]);
+    expect(scheduled.map((s) => s.durationSec)).toEqual([980, 980, 980]);
     expect(scheduled[0]!.estimatedStartUtc).toBe(
       scheduled[0]!.slotStartUtc + DEFAULT_HOUR_START_OFFSET_SEC,
     );
     expect(scheduled[1]!.estimatedStartUtc - scheduled[0]!.estimatedEndUtc).toBe(
       15,
     );
-    expect(scheduled[2]!.estimatedEndUtc).toBe(scheduled[2]!.slotEndUtc);
+    expect(scheduled[2]!.estimatedEndUtc).toBe(
+      scheduled[2]!.slotEndUtc - DEFAULT_HOUR_END_OFFSET_SEC,
+    );
   });
 
-  it("supports configurable talk gap and scales both durations and gaps proportionally above 3300s", () => {
-    // 10 songs * 400s + 9 * 20s = 4180s > 3300s
+  it("supports configurable talk gap and scales both durations and gaps proportionally above 2970s", () => {
+    // 10 songs * 400s + 9 * 20s = 4180s > 2970s
     const songs: RawCsvSong[] = Array.from({ length: 10 }, (_, i) =>
       makeSong({
         rank: 500 - i,
@@ -327,7 +332,11 @@ describe("buildSchedule", () => {
       talkGapSec: 20,
     });
 
-    const expectedScale = (HOUR_SECONDS - DEFAULT_HOUR_START_OFFSET_SEC) / 4180;
+    const expectedScale =
+      (HOUR_SECONDS -
+        DEFAULT_HOUR_START_OFFSET_SEC -
+        DEFAULT_HOUR_END_OFFSET_SEC) /
+      4180;
     const expectedDuration = Math.floor(400 * expectedScale);
     const expectedGap = Math.floor(20 * expectedScale);
 
@@ -336,19 +345,77 @@ describe("buildSchedule", () => {
       expectedGap,
     );
     expect(scheduled[scheduled.length - 1]!.estimatedEndUtc).toBeLessThanOrEqual(
-      scheduled[0]!.slotEndUtc,
+      scheduled[0]!.slotEndUtc - DEFAULT_HOUR_END_OFFSET_SEC,
     );
   });
 
-  it("supports overriding hourStartOffsetSec (default 300s / :05 past)", () => {
+  it("supports overriding hourStartOffsetSec (default 390s / :06:30 past)", () => {
     const slotStart = Date.UTC(2026, 11, 24, 23, 0, 0) / 1000;
     const defaultScheduled = buildSchedule([makeSong({ rank: 2000 })]);
-    expect(defaultScheduled[0]?.estimatedStartUtc).toBe(slotStart + 300);
+    expect(defaultScheduled[0]?.estimatedStartUtc).toBe(slotStart + 390);
 
     const zeroOffsetScheduled = buildSchedule([makeSong({ rank: 2000 })], {
       hourStartOffsetSec: 0,
     });
     expect(zeroOffsetScheduled[0]?.estimatedStartUtc).toBe(slotStart);
+  });
+
+  it("applies default hourEndOffsetSec (240s / :56:00), supports override, and omits it for the #1 finale slot", () => {
+    const regularSongs = [
+      makeSong({ rank: 300 }),
+      makeSong({ rank: 299 }),
+      makeSong({ rank: 298 }),
+    ];
+    const regularDefault = buildSchedule(regularSongs, {
+      durationLookup: () => 1070,
+      talkGapSec: 0,
+    });
+    // 1070 * 3 = 3210s > 2970s playable window, so regular hour ends at :56:00
+    expect(regularDefault[regularDefault.length - 1]!.estimatedEndUtc).toBeLessThanOrEqual(
+      regularDefault[0]!.slotEndUtc - DEFAULT_HOUR_END_OFFSET_SEC,
+    );
+
+    const regularNoEndBuffer = buildSchedule(regularSongs, {
+      durationLookup: () => 1070,
+      talkGapSec: 0,
+      hourEndOffsetSec: 0,
+    });
+    // 390 + 1070 * 3 = 3600s exactly when end offset is overridden to 0
+    expect(
+      regularNoEndBuffer[regularNoEndBuffer.length - 1]!.estimatedEndUtc,
+    ).toBe(regularNoEndBuffer[0]!.slotEndUtc);
+
+    const finaleSongs = [
+      makeSong({
+        rank: 3,
+        dateCet: "2026-12-31",
+        timeSlotCet: "23:00-00:00",
+        dateEet: "2027-01-01",
+        timeSlotEet: "00:00-01:00",
+      }),
+      makeSong({
+        rank: 2,
+        dateCet: "2026-12-31",
+        timeSlotCet: "23:00-00:00",
+        dateEet: "2027-01-01",
+        timeSlotEet: "00:00-01:00",
+      }),
+      makeSong({
+        rank: 1,
+        dateCet: "2026-12-31",
+        timeSlotCet: "23:00-00:00",
+        dateEet: "2027-01-01",
+        timeSlotEet: "00:00-01:00",
+      }),
+    ];
+    const finaleDefault = buildSchedule(finaleSongs, {
+      durationLookup: () => 1070,
+      talkGapSec: 0,
+    });
+    // #1 finale omits end-of-hour buffer so it runs up to midnight (slotEndUtc)
+    expect(finaleDefault[finaleDefault.length - 1]!.estimatedEndUtc).toBe(
+      finaleDefault[0]!.slotEndUtc,
+    );
   });
 });
 

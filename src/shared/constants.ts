@@ -2,8 +2,10 @@ export const DEFAULT_SONG_DURATION_SEC = 230;
 export const MIN_SONG_DURATION_SEC = 90;
 export const MAX_SONG_DURATION_SEC = 900;
 export const DEFAULT_TALK_GAP_SEC = 15;
-/** Hourly news/intro lead-in before the first song of each hour starts (:05 past). */
-export const DEFAULT_HOUR_START_OFFSET_SEC = 300;
+/** Hourly news, commercials, and opening DJ intro lead-in before the first song starts (:06:30 past). */
+export const DEFAULT_HOUR_START_OFFSET_SEC = 390;
+/** End-of-hour commercial/news buffer so regular hourly music ends by :56:00 (2970s active window). */
+export const DEFAULT_HOUR_END_OFFSET_SEC = 240;
 export const HOUR_SECONDS = 3600;
 /** Dec 25–31, 2026 are in Central European Time (UTC+01:00, winter time). */
 export const CET_OFFSET_SEC = 3600;
