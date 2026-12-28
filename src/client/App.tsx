@@ -140,7 +140,7 @@ export function App() {
   const atParamRef = useRef<string | null>(readQueryAt());
   const restoreIdRef = useRef<string | null>(readQueryRestore());
   const wrapupPreviewTokenRef = useRef<string | null>(readQueryWrapupPreview());
-  const wrapupAutoFetchedRef = useRef(false);
+  const wrapupAutoOpenedRef = useRef(false);
   const wrapupReqSeqRef = useRef(0);
   const playerIdRef = useRef<string | null>(null);
   const currentSongRef = useRef(data?.song ?? null);
@@ -365,7 +365,10 @@ export function App() {
           return;
         }
         setWrapupData(result);
-        setWrapupOpen(true);
+        if (!wrapupAutoOpenedRef.current) {
+          wrapupAutoOpenedRef.current = true;
+          setWrapupOpen(true);
+        }
       } catch (err) {
         if (err instanceof DOMException && err.name === "AbortError") {
           return;
@@ -412,6 +415,7 @@ export function App() {
   const handleChangeWrapupPreviewSource = useCallback(
     (nextSource: WrapupPreviewSource) => {
       setWrapupPreviewSource(nextSource);
+      setWrapupOpen(true);
     },
     [],
   );
@@ -574,24 +578,35 @@ export function App() {
     if (
       isPreviewMode ||
       wrapupPreviewTokenRef.current !== null ||
-      activeData?.status !== "post_broadcast" ||
-      wrapupAutoFetchedRef.current
+      activeData?.status !== "post_broadcast"
     ) {
       return;
     }
 
-    wrapupAutoFetchedRef.current = true;
+    const seq = ++wrapupReqSeqRef.current;
     const controller = new AbortController();
     void (async () => {
       try {
         const result = await fetchWrapup({ lang, signal: controller.signal });
+        if (seq !== wrapupReqSeqRef.current) {
+          return;
+        }
         setWrapupData(result);
-        if (!hasSeenWrapup()) {
+        if (!wrapupAutoOpenedRef.current && !hasSeenWrapup()) {
+          wrapupAutoOpenedRef.current = true;
           setWrapupOpen(true);
         }
-      } catch {
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") {
+          return;
+        }
+        if (seq !== wrapupReqSeqRef.current) {
+          return;
+        }
         // 403 (e.g. ?at= spoofing before real broadcast end) silently reveals nothing
-        setWrapupData(null);
+        if (err instanceof ApiError && err.status === 403) {
+          setWrapupData(null);
+        }
       }
     })();
 
