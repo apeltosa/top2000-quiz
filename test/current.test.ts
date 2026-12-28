@@ -243,7 +243,7 @@ describe("GET /api/current", () => {
     expect(body.song?.title).toBe("Bohemian Rhapsody");
     expect(body.song?.dateEet).toBe("2027-01-01");
     expect(body.song?.officialAnswer).toBeUndefined();
-    expect(JSON.stringify(body)).not.toContain("A Night at the Opera");
+    expect(JSON.stringify(body)).not.toContain("Galileo");
     expect(body.upcomingSong).toBeNull();
   });
 

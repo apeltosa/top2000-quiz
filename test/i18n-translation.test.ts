@@ -270,7 +270,7 @@ describe("Dutch language support (pre-seeded D1 translations & bilingual grading
     expect(res1.status).toBe(200);
     const body1 = (await res1.json()) as CurrentSongResponse;
     expect(body1.song?.question).toBe(
-      'Op welk album van Queen uit 1975 staat "Bohemian Rhapsody"?',
+      'Opnieuw de onbetwiste nummer 1 van de Top 2000! Welke 17e-eeuwse Italiaanse astronoom wordt in het operastuk van "Bohemian Rhapsody" steeds weer geroepen?',
     );
     expect(body1.song?.officialAnswer).toBeUndefined();
   });

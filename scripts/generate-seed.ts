@@ -20,7 +20,7 @@ const repoRoot = path.resolve(__dirname, "..");
 const defaultCsvPath = path.join(
   repoRoot,
   "docs",
-  "TOP 2000 list - 2026 - NPO_Radio2_Top2000_2026_Schedule_with_NL.csv",
+  "TOP 2000 list - 2026 - NPO_Radio2_Top2000_2026_Schedule_updated_900-1.csv",
 );
 const defaultOutPath = path.join(repoRoot, "db", "seed.sql");
 const defaultTranslationsOutPath = path.join(
