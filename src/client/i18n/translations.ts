@@ -39,6 +39,7 @@ export interface Translations {
     save: string;
     cancel: string;
     updateNameError: string;
+    lessBoringBanner: string;
   };
   onboarding: {
     title: string;
@@ -319,6 +320,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       save: "Save",
       cancel: "Cancel",
       updateNameError: "Could not update display name. Please try again.",
+      lessBoringBanner: "Now with less boring questions",
     },
     onboarding: {
       title: "Join the Top 2000 Quiz",
@@ -645,6 +647,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       cancel: "Annuleren",
       updateNameError:
         "Kan je weergavenaam niet bijwerken. Probeer het opnieuw.",
+      lessBoringBanner: "Nu met minder saaie vragen",
     },
     onboarding: {
       title: "Speel mee met de Top 2000 Quiz",

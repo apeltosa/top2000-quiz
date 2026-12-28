@@ -312,6 +312,39 @@ body {
   pointer-events: none;
 }
 
+.header-corner-banner {
+  position: absolute;
+  top: 28px;
+  left: -64px;
+  z-index: 3;
+  width: 220px;
+  padding: 5px 0 4px;
+  transform: rotate(-45deg);
+  transform-origin: center;
+  background: linear-gradient(180deg, #f3da91 0%, #dca944 54%, #c5912e 100%);
+  border-top: 1px solid rgba(255, 248, 220, 0.8);
+  border-bottom: 1px solid rgba(110, 74, 14, 0.58);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 250, 224, 0.72),
+    inset 0 -1px 0 rgba(110, 74, 14, 0.42),
+    0 3px 10px rgba(8, 32, 28, 0.38);
+  color: #2c1412;
+  font-family: var(--font-body);
+  font-size: 0.66rem;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: 0.01em;
+  text-align: center;
+  pointer-events: none;
+}
+
+.header-corner-banner-text {
+  display: block;
+  max-width: 102px;
+  margin: 0 auto;
+  text-wrap: balance;
+}
+
 .app-kicker {
   position: relative;
   z-index: 2;
@@ -3550,6 +3583,17 @@ body.final-day-mode {
   border-color: rgba(255, 242, 194, 0.48);
 }
 
+.app-header-final-day .header-corner-banner {
+  background: linear-gradient(180deg, #fff0be 0%, #e8be62 54%, #c89b3c 100%);
+  border-top-color: rgba(255, 252, 236, 0.9);
+  border-bottom-color: rgba(94, 24, 44, 0.48);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 252, 236, 0.85),
+    inset 0 -1px 0 rgba(94, 24, 44, 0.35),
+    0 3px 12px rgba(58, 18, 32, 0.42);
+  color: #3a1220;
+}
+
 .finale-starbursts {
   position: absolute;
   inset: 0;
@@ -3884,6 +3928,18 @@ body.final-day-mode {
 /* Responsive adjustments */
 
 @media (max-width: 480px) {
+  .header-corner-banner {
+    top: 22px;
+    left: -58px;
+    width: 196px;
+    padding: 4px 0 3px;
+    font-size: 0.58rem;
+  }
+
+  .header-corner-banner-text {
+    max-width: 86px;
+  }
+
   .finale-starburst {
     width: 62px;
     height: 62px;

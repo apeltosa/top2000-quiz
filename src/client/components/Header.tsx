@@ -20,6 +20,7 @@ export interface HeaderProps {
   isPreviewMode?: boolean;
   onTogglePreview?: () => void;
   isDoublePointsDay?: boolean;
+  showLessBoringBanner?: boolean;
 }
 
 export function Header({
@@ -28,6 +29,7 @@ export function Header({
   isPreviewMode = false,
   onTogglePreview,
   isDoublePointsDay = false,
+  showLessBoringBanner = false,
 }: HeaderProps) {
   const { t } = useI18n();
   const [editing, setEditing] = useState(false);
@@ -104,6 +106,13 @@ export function Header({
     >
       <CornerFlourishes variant="gold" />
       {isDoublePointsDay && <FinaleStarbursts />}
+      {showLessBoringBanner && (
+        <div className="header-corner-banner" role="note">
+          <span className="header-corner-banner-text">
+            {t.header.lessBoringBanner}
+          </span>
+        </div>
+      )}
       <StainedGlassCrest />
       <p className="app-kicker">NPO Radio 2 · 2026</p>
       <h1 className="app-title">Top 2000 Quiz</h1>

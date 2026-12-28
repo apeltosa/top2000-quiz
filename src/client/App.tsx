@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ANSWER_GRACE_PERIOD_SEC } from "../shared/constants.ts";
 import { isDoublePointsTime } from "../shared/double-points.ts";
+import { isLessBoringBannerVisible } from "../shared/less-boring-banner.ts";
 import {
   buildUrlWithoutPreview,
   clampPreviewRank,
@@ -606,6 +607,15 @@ export function App() {
   const isFinalDayUi = isPreviewMode ? previewFinalDay : isLiveDoublePointsDay;
   const isFinalDayPreviewOverride =
     isPreviewMode && previewFinalDay && !isDoublePointsTime(nowUtcSec);
+  const showLessBoringBanner = isLessBoringBannerVisible(
+    activeData
+      ? {
+          status: activeData.status,
+          songRank: activeData.song?.rank ?? null,
+          upcomingSongRank: activeData.upcomingSong?.rank ?? null,
+        }
+      : null,
+  );
 
   useEffect(() => {
     document.body.classList.toggle("final-day-mode", isFinalDayUi);
@@ -672,6 +682,7 @@ export function App() {
               : undefined
           }
           isDoublePointsDay={isFinalDayUi}
+          showLessBoringBanner={showLessBoringBanner}
         />
 
         {isFinalDayUi && (

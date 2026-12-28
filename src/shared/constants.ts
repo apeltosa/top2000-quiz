@@ -13,6 +13,7 @@ export const CET_OFFSET_SEC = 3600;
 export const MAX_DISPLAY_NAME_LENGTH = 40;
 export const MIN_RANK = 1;
 export const MAX_RANK = 2000;
+export const LESS_BORING_BANNER_START_RANK = 900;
 
 export const ANSWER_GRACE_PERIOD_SEC = 15;
 export const SPEED_BONUS_WINDOW_SEC = 15;
