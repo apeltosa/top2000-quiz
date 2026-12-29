@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { MAX_PLAYER_ID_LENGTH } from "../../shared/constants.ts";
 import type { AppBindings, AppDeps } from "../types.ts";
 import { buildMockWrapupData, computeWrapupData } from "../services/wrapup.ts";
 import { parseDemoParam, parseLangParam } from "../utils/params.ts";
@@ -48,9 +49,12 @@ export function createWrapupRoute(deps: AppDeps = {}) {
     // Always use real server clock; never trust ?at= for wrap-up access control.
     const realNowSec = Math.floor(now().getTime() / 1000);
     const bounds = await c.env.DB.prepare(
-      "SELECT slot_end_utc FROM songs ORDER BY slot_start_utc DESC LIMIT 1",
-    ).first<{ slot_end_utc: number | null }>();
-    const broadcastEndUtc = bounds?.slot_end_utc ?? null;
+      `SELECT
+         (SELECT slot_start_utc FROM songs ORDER BY slot_start_utc ASC LIMIT 1) AS start_utc,
+         (SELECT slot_end_utc FROM songs ORDER BY slot_start_utc DESC LIMIT 1) AS end_utc`,
+    ).first<{ start_utc: number | null; end_utc: number | null }>();
+    const broadcastStartUtc = bounds?.start_utc ?? null;
+    const broadcastEndUtc = bounds?.end_utc ?? null;
     const isBroadcastOver =
       broadcastEndUtc !== null && realNowSec >= broadcastEndUtc;
 
@@ -69,6 +73,13 @@ export function createWrapupRoute(deps: AppDeps = {}) {
       );
     }
 
+    const rawPlayerId = c.req.query("playerId");
+    const trimmedPlayerId = rawPlayerId?.trim() ?? "";
+    const playerId =
+      trimmedPlayerId.length > 0 && trimmedPlayerId.length <= MAX_PLAYER_ID_LENGTH
+        ? trimmedPlayerId
+        : null;
+
     let isDemo = false;
     if (previewAuthorized) {
       if (c.req.query("mock") === "1") {
@@ -76,6 +87,7 @@ export function createWrapupRoute(deps: AppDeps = {}) {
           buildMockWrapupData({
             lang: parsedLang.lang,
             generatedAtUtc: realNowSec,
+            broadcastStartUtc,
             broadcastEndUtc,
           }),
         );
@@ -94,7 +106,9 @@ export function createWrapupRoute(deps: AppDeps = {}) {
       lang: parsedLang.lang,
       isPreview: previewAuthorized,
       generatedAtUtc: realNowSec,
+      broadcastStartUtc,
       broadcastEndUtc,
+      playerId,
     });
 
     return c.json(wrapup);

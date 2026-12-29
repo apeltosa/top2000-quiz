@@ -253,6 +253,25 @@ export interface Translations {
         songRankTag: (rank: number) => string;
       };
     };
+    progression: {
+      kicker: string;
+      title: string;
+      rankLabel: string;
+      rankValue: (rank: number, total: number) => string;
+      correctLabel: string;
+      bestDayLabel: string;
+      bestDayNone: string;
+      finalDayShort: string;
+      emptyNoAnswers: string;
+      emptyZeroPoints: string;
+      chartAriaLabel: (
+        points: number,
+        correct: number,
+        rank: number,
+        totalPlayers: number,
+      ) => string;
+      chartEmptyAriaLabel: string;
+    };
     summary: {
       kicker: string;
       title: string;
@@ -578,6 +597,21 @@ export const TRANSLATIONS: Record<Language, Translations> = {
           examplesHeading: "Memorable Typos",
           songRankTag: (rank) => `#${rank}`,
         },
+      },
+      progression: {
+        kicker: "Your Journey",
+        title: "Points Progression",
+        rankLabel: "Final Rank",
+        rankValue: (rank, total) => `#${rank} of ${total}`,
+        correctLabel: "Correct",
+        bestDayLabel: "Best Day",
+        bestDayNone: "—",
+        finalDayShort: "2×",
+        emptyNoAnswers: "No answers submitted yet",
+        emptyZeroPoints: "No points scored yet",
+        chartAriaLabel: (points, correct, rank, totalPlayers) =>
+          `Cumulative points progression graph ending at ${points} points with ${correct} correct answers, ranked ${rank} of ${totalPlayers}.`,
+        chartEmptyAriaLabel: "Points progression graph with no points scored yet.",
       },
       summary: {
         kicker: "Gelukkig Nieuwjaar!",
@@ -905,6 +939,21 @@ export const TRANSLATIONS: Record<Language, Translations> = {
           examplesHeading: "Onvergetelijke typfouten",
           songRankTag: (rank) => `#${rank}`,
         },
+      },
+      progression: {
+        kicker: "Jouw Reis",
+        title: "Puntenverloop",
+        rankLabel: "Eindstand",
+        rankValue: (rank, total) => `#${rank} van ${total}`,
+        correctLabel: "Goed",
+        bestDayLabel: "Beste dag",
+        bestDayNone: "—",
+        finalDayShort: "2×",
+        emptyNoAnswers: "Nog geen antwoorden ingediend",
+        emptyZeroPoints: "Nog geen punten gescoord",
+        chartAriaLabel: (points, correct, rank, totalPlayers) =>
+          `Grafiek van je cumulatieve puntenverloop, eindigend op ${points} punten met ${correct} goede antwoorden, nummer ${rank} van ${totalPlayers}.`,
+        chartEmptyAriaLabel: "Grafiek van je puntenverloop zonder gescoorde punten.",
       },
       summary: {
         kicker: "Gelukkig Nieuwjaar!",

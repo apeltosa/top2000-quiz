@@ -185,6 +185,7 @@ export async function fetchLeaderboard(
 
 export interface FetchWrapupOptions {
   lang?: Language;
+  playerId?: string | null;
   previewToken?: string | null;
   isDemo?: boolean;
   isMock?: boolean;
@@ -197,6 +198,10 @@ export async function fetchWrapup(
   const params = new URLSearchParams();
   if (options.lang) {
     params.set("lang", options.lang);
+  }
+  const cleanPlayerId = options.playerId?.trim() ?? "";
+  if (cleanPlayerId.length > 0) {
+    params.set("playerId", cleanPlayerId);
   }
   const cleanToken = options.previewToken?.trim() ?? "";
   if (cleanToken.length > 0) {

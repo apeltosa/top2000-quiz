@@ -10,6 +10,7 @@ import {
 } from "react";
 import type {
   WrapupAward,
+  WrapupPersonalProgression,
   WrapupPodiumEntry,
   WrapupResponse,
 } from "../../shared/types.ts";
@@ -22,6 +23,7 @@ import {
   OrnamentalDivider,
   StainedGlassCrest,
 } from "./ArtNouveauFrames.tsx";
+import { PointsProgressionChart } from "./PointsProgressionChart.tsx";
 import {
   ClenchedFistIcon,
   RevolverIcon,
@@ -45,6 +47,11 @@ type SlideSpec =
   | { kind: "intro"; durationMs: number }
   | { kind: "award"; award: WrapupAward; durationMs: number }
   | { kind: "podium"; entry: WrapupPodiumEntry; durationMs: number }
+  | {
+      kind: "progression";
+      progression: WrapupPersonalProgression;
+      durationMs: number;
+    }
   | { kind: "summary"; durationMs: null };
 
 const CHAMPION_PETALS: Array<{
@@ -95,8 +102,32 @@ function buildSlides(data: WrapupResponse): SlideSpec[] {
     slides.push({ kind: "podium", entry: first, durationMs: 10000 });
   }
 
+  if (data.personalProgression) {
+    slides.push({
+      kind: "progression",
+      progression: data.personalProgression,
+      durationMs: 9000,
+    });
+  }
+
   slides.push({ kind: "summary", durationMs: null });
   return slides;
+}
+
+function formatCetDateShort(dateCet: string, locale: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateCet);
+  if (!match) {
+    return dateCet;
+  }
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const date = new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
+  return new Intl.DateTimeFormat(locale, {
+    timeZone: "UTC",
+    day: "numeric",
+    month: "short",
+  }).format(date);
 }
 
 function awardIcon(id: WrapupAward["id"]) {
@@ -121,7 +152,7 @@ export function WrapupSlideshow({
   onClose,
   onViewLeaderboard,
 }: WrapupSlideshowProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const titleId = `${useId()}-title`;
   const sunburstId = `${useId()}-sunburst`;
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -649,6 +680,83 @@ export function WrapupSlideshow({
     );
   }
 
+  function renderProgressionContent(progression: WrapupPersonalProgression) {
+    const isYou =
+      currentPlayerId !== null && progression.playerId === currentPlayerId;
+
+    return (
+      <div className="wrapup-slide-body wrapup-progression-body">
+        <p className="wrapup-kicker">{t.wrapup.progression.kicker}</p>
+        <h2 id={titleId} className="wrapup-title">
+          {t.wrapup.progression.title}
+        </h2>
+
+        <div className="wrapup-progression-identity">
+          <span className="wrapup-progression-name">
+            {progression.displayName}
+            {isYou && (
+              <span className="you-badge wrapup-progression-you">
+                {t.wrapup.podium.youBadge}
+              </span>
+            )}
+          </span>
+          <span className="wrapup-progression-score">
+            {formatPointsShort(t, progression.totalPoints)}
+          </span>
+        </div>
+
+        <OrnamentalDivider variant="gold" className="wrapup-divider" />
+
+        <PointsProgressionChart
+          progression={progression}
+          broadcastStartUtc={data.broadcastStartUtc}
+          broadcastEndUtc={data.broadcastEndUtc}
+        />
+
+        <div className="wrapup-progression-stats">
+          <div className="wrapup-progression-stat">
+            <span className="wrapup-progression-stat-label">
+              {t.wrapup.progression.rankLabel}
+            </span>
+            <span className="wrapup-progression-stat-val">
+              {t.wrapup.progression.rankValue(
+                progression.rank,
+                progression.totalPlayers,
+              )}
+            </span>
+          </div>
+          <div className="wrapup-progression-stat">
+            <span className="wrapup-progression-stat-label">
+              {t.wrapup.progression.correctLabel}
+            </span>
+            <span className="wrapup-progression-stat-val">
+              {progression.correctCount}/{progression.answeredCount}
+            </span>
+          </div>
+          <div className="wrapup-progression-stat">
+            <span className="wrapup-progression-stat-label">
+              {t.wrapup.progression.bestDayLabel}
+            </span>
+            {progression.bestDay ? (
+              <>
+                <span className="wrapup-progression-stat-val">
+                  +{formatPointsShort(t, progression.bestDay.points)}
+                </span>
+                <span className="wrapup-progression-stat-sub">
+                  {formatCetDateShort(progression.bestDay.dateCet, locale)}
+                </span>
+              </>
+            ) : (
+              <span className="wrapup-progression-stat-val">
+                {t.wrapup.progression.bestDayNone}
+              </span>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   function renderSummaryContent() {
     const champion = data.podium.find((p) => p.rank === 1) ?? null;
     const summaryRows: Array<{
@@ -727,15 +835,17 @@ export function WrapupSlideshow({
       ? "wrapup-card-emerald"
       : activeSlide.kind === "summary"
         ? "wrapup-card-emerald"
-        : activeSlide.kind === "podium"
-          ? activeSlide.entry.rank === 1
-            ? "wrapup-card-gold"
-            : activeSlide.entry.rank === 2
-              ? "wrapup-card-silver"
-              : "wrapup-card-bronze"
-          : activeSlide.award.id === "true_grit"
-            ? "wrapup-card-burgundy"
-            : "wrapup-card-vellum";
+        : activeSlide.kind === "progression"
+          ? "wrapup-card-vellum"
+          : activeSlide.kind === "podium"
+            ? activeSlide.entry.rank === 1
+              ? "wrapup-card-gold"
+              : activeSlide.entry.rank === 2
+                ? "wrapup-card-silver"
+                : "wrapup-card-bronze"
+            : activeSlide.award.id === "true_grit"
+              ? "wrapup-card-burgundy"
+              : "wrapup-card-vellum";
 
   const cornerVariant =
     activeSlide.kind === "podium" && activeSlide.entry.rank === 3
@@ -915,6 +1025,9 @@ export function WrapupSlideshow({
 
             {activeSlide.kind === "podium" &&
               renderPodiumContent(activeSlide.entry)}
+
+            {activeSlide.kind === "progression" &&
+              renderProgressionContent(activeSlide.progression)}
 
             {activeSlide.kind === "summary" && renderSummaryContent()}
           </div>

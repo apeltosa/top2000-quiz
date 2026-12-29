@@ -370,6 +370,7 @@ export function App() {
       try {
         const result = await fetchWrapup({
           lang,
+          playerId: player?.id ?? null,
           previewToken: token,
           isDemo: source === "demo",
           isMock: source === "mock",
@@ -400,13 +401,12 @@ export function App() {
         }
       }
     },
-    [lang],
+    [lang, player?.id],
   );
 
-  // Strip ?wrapupPreview= from URL immediately and fetch preview wrap-up if present
+  // Strip ?wrapupPreview= from URL immediately on mount
   useEffect(() => {
-    const token = wrapupPreviewTokenRef.current;
-    if (!token) {
+    if (!wrapupPreviewTokenRef.current) {
       return;
     }
     try {
@@ -418,13 +418,20 @@ export function App() {
     } catch {
       // Ignore history restrictions
     }
+  }, []);
+
+  // Fetch preview wrap-up once session restoration completes so playerId is included
+  useEffect(() => {
+    if (!wrapupPreviewTokenRef.current || sessionStatus === "loading") {
+      return;
+    }
 
     const controller = new AbortController();
     void loadWrapupPreview(wrapupPreviewSource, controller.signal);
     return () => {
       controller.abort();
     };
-  }, [loadWrapupPreview, wrapupPreviewSource]);
+  }, [loadWrapupPreview, wrapupPreviewSource, sessionStatus]);
 
   const handleChangeWrapupPreviewSource = useCallback(
     (nextSource: WrapupPreviewSource) => {
@@ -639,7 +646,11 @@ export function App() {
     const controller = new AbortController();
     void (async () => {
       try {
-        const result = await fetchWrapup({ lang, signal: controller.signal });
+        const result = await fetchWrapup({
+          lang,
+          playerId: player?.id ?? null,
+          signal: controller.signal,
+        });
         if (seq !== wrapupReqSeqRef.current) {
           return;
         }
@@ -665,7 +676,7 @@ export function App() {
     return () => {
       controller.abort();
     };
-  }, [activeData?.status, isPreviewMode, lang]);
+  }, [activeData?.status, isPreviewMode, lang, player?.id]);
 
   return (
     <>

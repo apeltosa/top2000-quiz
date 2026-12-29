@@ -3377,6 +3377,173 @@ body {
   animation-play-state: paused;
 }
 
+/* Personal points progression card */
+
+.wrapup-progression-body {
+  gap: 7px;
+}
+
+.wrapup-progression-identity {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  max-width: 100%;
+}
+
+.wrapup-progression-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-serif);
+  font-size: 1.24rem;
+  font-weight: 700;
+  color: var(--text-ink);
+  overflow-wrap: anywhere;
+}
+
+.wrapup-progression-you {
+  font-family: var(--font-body);
+}
+
+.wrapup-progression-score {
+  font-family: var(--font-display);
+  font-size: 1.38rem;
+  font-weight: 700;
+  color: var(--bg-emerald);
+  font-variant-numeric: tabular-nums;
+}
+
+.wrapup-chart-panel {
+  position: relative;
+  width: 100%;
+  padding: 10px 8px 6px;
+  border-radius: 16px;
+  border: 1px solid rgba(143, 107, 32, 0.42);
+  background: linear-gradient(180deg, rgba(255, 252, 244, 0.88) 0%, rgba(246, 237, 215, 0.78) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.75), 0 4px 12px rgba(36, 23, 21, 0.06);
+}
+
+.wrapup-chart-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.wrapup-chart-axis-label {
+  font-family: var(--font-body);
+  font-size: 10px;
+  font-weight: 600;
+  fill: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.wrapup-chart-final-label {
+  font-family: var(--font-body);
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  fill: var(--accent-burgundy);
+}
+
+.wrapup-chart-line {
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  animation: wrapup-chart-draw 1.1s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes wrapup-chart-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.wrapup-chart-area {
+  opacity: 0;
+  animation: wrapup-chart-fade 0.85s ease-out 0.18s forwards;
+}
+
+@keyframes wrapup-chart-fade {
+  to {
+    opacity: 1;
+  }
+}
+
+.wrapup-card-paused .wrapup-chart-line,
+.wrapup-card-paused .wrapup-chart-area {
+  animation-play-state: paused;
+}
+
+.wrapup-chart-empty-pill {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  padding: 12px;
+}
+
+.wrapup-chart-empty-pill span {
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(143, 107, 32, 0.48);
+  background: rgba(251, 247, 236, 0.94);
+  color: var(--text-muted);
+  font-family: var(--font-serif);
+  font-size: 0.94rem;
+  font-style: italic;
+  box-shadow: 0 4px 12px rgba(36, 23, 21, 0.08);
+}
+
+.wrapup-progression-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+  margin-top: 2px;
+}
+
+.wrapup-progression-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 9px 6px;
+  border-radius: 12px;
+  border: 1px solid rgba(143, 107, 32, 0.36);
+  background: rgba(251, 247, 236, 0.72);
+  text-align: center;
+}
+
+.wrapup-progression-stat-label {
+  font-family: var(--font-body);
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent-gold-text);
+}
+
+.wrapup-progression-stat-val {
+  font-family: var(--font-serif);
+  font-size: 1.06rem;
+  font-weight: 700;
+  line-height: 1.15;
+  color: var(--bg-emerald-deep);
+  font-variant-numeric: tabular-nums;
+}
+
+.wrapup-progression-stat-sub {
+  font-family: var(--font-body);
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
 /* Summary card */
 
 .wrapup-summary-list {
@@ -3527,6 +3694,30 @@ body {
     font-size: 1.48rem;
   }
 
+  .wrapup-progression-name {
+    font-size: 1.1rem;
+  }
+
+  .wrapup-progression-score {
+    font-size: 1.2rem;
+  }
+
+  .wrapup-chart-panel {
+    padding: 8px 4px 4px;
+  }
+
+  .wrapup-progression-stats {
+    gap: 6px;
+  }
+
+  .wrapup-progression-stat {
+    padding: 7px 4px;
+  }
+
+  .wrapup-progression-stat-val {
+    font-size: 0.96rem;
+  }
+
   .wrapup-hold-hint {
     display: none;
   }
@@ -3536,8 +3727,18 @@ body {
   .wrapup-overlay,
   .wrapup-stage,
   .wrapup-champion-sunburst,
-  .wrapup-champion-petal {
+  .wrapup-champion-petal,
+  .wrapup-chart-line,
+  .wrapup-chart-area {
     animation: none !important;
+  }
+
+  .wrapup-chart-line {
+    stroke-dashoffset: 0 !important;
+  }
+
+  .wrapup-chart-area {
+    opacity: 1 !important;
   }
 
   .wrapup-champion-petals {

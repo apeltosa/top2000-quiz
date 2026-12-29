@@ -209,11 +209,40 @@ export interface WrapupSummaryStats {
   totalSpeedBonuses: number;
 }
 
+export interface WrapupProgressionPoint {
+  songRank: number;
+  submittedAt: number;
+  pointsAwarded: number;
+  cumulativePoints: number;
+  speedBonus: boolean;
+  doublePoints: boolean;
+  dateCet: string;
+}
+
+export interface WrapupBestDay {
+  dateCet: string;
+  points: number;
+}
+
+export interface WrapupPersonalProgression {
+  playerId: string;
+  displayName: string;
+  rank: number;
+  totalPlayers: number;
+  totalPoints: number;
+  correctCount: number;
+  answeredCount: number;
+  speedBonusCount: number;
+  bestDay: WrapupBestDay | null;
+  points: WrapupProgressionPoint[];
+}
+
 export interface WrapupResponse {
   available: true;
   isPreview: boolean;
   isMock: boolean;
   generatedAtUtc: number;
+  broadcastStartUtc: number | null;
   broadcastEndUtc: number | null;
   summary: WrapupSummaryStats;
   podium: WrapupPodiumEntry[];
@@ -223,4 +252,5 @@ export interface WrapupResponse {
     trueGrit: WrapupAward;
     stormTrooper: WrapupAward;
   };
+  personalProgression: WrapupPersonalProgression | null;
 }

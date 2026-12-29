@@ -1,9 +1,13 @@
+import { inferDoublePointsFromAttempt } from "../../shared/double-points.ts";
 import { similarityRatio } from "../../shared/text-normalize.ts";
 import type {
   Language,
   WrapupAward,
   WrapupAwardWinner,
+  WrapupBestDay,
+  WrapupPersonalProgression,
   WrapupPodiumEntry,
+  WrapupProgressionPoint,
   WrapupResponse,
   WrapupTypoExample,
 } from "../../shared/types.ts";
@@ -43,6 +47,15 @@ interface TypoCandidateRow {
   match_method: "fuzzy" | "ai";
   official_answer_en: string;
   official_answer_nl: string | null;
+}
+
+interface ProgressionRow {
+  song_rank: number;
+  points_awarded: number;
+  speed_bonus: number;
+  submitted_at: number;
+  date_cet: string;
+  base_points: number;
 }
 
 const WRAPUP_PLAYERS_SQL = `
@@ -93,6 +106,45 @@ const TYPO_CANDIDATES_SQL = `
   WHERE a.is_demo = ?1 AND a.match_method IN ('fuzzy', 'ai')
   ORDER BY a.submitted_at ASC, a.id ASC
 `;
+
+const PLAYER_PROGRESSION_SQL = `
+  SELECT
+    a.song_rank,
+    a.points_awarded,
+    a.speed_bonus,
+    a.submitted_at,
+    s.date_cet,
+    s.points AS base_points
+  FROM answers a
+  INNER JOIN songs s ON s.rank = a.song_rank
+  WHERE a.player_id = ?1
+    AND a.is_demo = ?2
+    AND a.is_correct = 1
+    AND a.points_awarded > 0
+  ORDER BY a.submitted_at ASC, a.id ASC
+`;
+
+function computeBestDay(points: WrapupProgressionPoint[]): WrapupBestDay | null {
+  if (points.length === 0) {
+    return null;
+  }
+
+  const byDay = new Map<string, number>();
+  for (const pt of points) {
+    byDay.set(pt.dateCet, (byDay.get(pt.dateCet) ?? 0) + pt.pointsAwarded);
+  }
+
+  let bestDate = "";
+  let bestPts = -1;
+  for (const [dateCet, pts] of byDay) {
+    if (pts > bestPts || (pts === bestPts && dateCet > bestDate)) {
+      bestDate = dateCet;
+      bestPts = pts;
+    }
+  }
+
+  return bestPts > 0 ? { dateCet: bestDate, points: bestPts } : null;
+}
 
 export function reconstructNameHistory(
   currentDisplayName: string,
@@ -203,19 +255,34 @@ export async function computeWrapupData(params: {
   lang: Language;
   isPreview: boolean;
   generatedAtUtc: number;
+  broadcastStartUtc: number | null;
   broadcastEndUtc: number | null;
+  playerId?: string | null;
 }): Promise<WrapupResponse> {
   const isDemoInt: 0 | 1 = params.isDemo ? 1 : 0;
+  const cleanPlayerId = params.playerId?.trim() || null;
 
-  const [playersResult, historyResult, typoResult] = await params.db.batch([
+  const statements: D1PreparedStatement[] = [
     params.db.prepare(WRAPUP_PLAYERS_SQL).bind(isDemoInt),
     params.db.prepare(NAME_HISTORY_SQL),
     params.db.prepare(TYPO_CANDIDATES_SQL).bind(isDemoInt),
-  ]);
+  ];
+  if (cleanPlayerId !== null) {
+    statements.push(
+      params.db.prepare(PLAYER_PROGRESSION_SQL).bind(cleanPlayerId, isDemoInt),
+    );
+  }
+
+  const batchResults = await params.db.batch(statements);
+  const playersResult = batchResults[0];
+  const historyResult = batchResults[1];
+  const typoResult = batchResults[2];
+  const progressionResult = cleanPlayerId !== null ? batchResults[3] : undefined;
 
   const playerRows = (playersResult?.results ?? []) as WrapupPlayerRow[];
   const historyRows = (historyResult?.results ?? []) as NameHistoryRow[];
   const typoRows = (typoResult?.results ?? []) as TypoCandidateRow[];
+  const progressionRows = (progressionResult?.results ?? []) as ProgressionRow[];
 
   const historyByPlayer = new Map<string, Array<{ old_name: string; new_name: string }>>();
   for (const row of historyRows) {
@@ -373,11 +440,53 @@ export async function computeWrapupData(params: {
     ),
   };
 
+  let personalProgression: WrapupPersonalProgression | null = null;
+  if (cleanPlayerId !== null) {
+    const playerIndex = playerRows.findIndex((r) => r.player_id === cleanPlayerId);
+    if (playerIndex !== -1) {
+      const playerRow = playerRows[playerIndex]!;
+      let cumulativePoints = 0;
+      const points: WrapupProgressionPoint[] = progressionRows.map((row) => {
+        cumulativePoints += row.points_awarded;
+        const speedBonus = row.speed_bonus === 1;
+        const doublePoints = inferDoublePointsFromAttempt({
+          basePoints: row.base_points,
+          isCorrect: true,
+          pointsAwarded: row.points_awarded,
+          speedBonus,
+        });
+        return {
+          songRank: row.song_rank,
+          submittedAt: row.submitted_at,
+          pointsAwarded: row.points_awarded,
+          cumulativePoints,
+          speedBonus,
+          doublePoints,
+          dateCet: row.date_cet,
+        };
+      });
+
+      personalProgression = {
+        playerId: playerRow.player_id,
+        displayName: playerRow.display_name,
+        rank: playerIndex + 1,
+        totalPlayers: playerRows.length,
+        totalPoints: playerRow.total_points,
+        correctCount: playerRow.correct_count,
+        answeredCount: playerRow.answered_count,
+        speedBonusCount: playerRow.speed_bonus_count,
+        bestDay: computeBestDay(points),
+        points,
+      };
+    }
+  }
+
   return {
     available: true,
     isPreview: params.isPreview,
     isMock: false,
     generatedAtUtc: params.generatedAtUtc,
+    broadcastStartUtc: params.broadcastStartUtc,
     broadcastEndUtc: params.broadcastEndUtc,
     summary: {
       totalPlayers: playerRows.length,
@@ -392,22 +501,91 @@ export async function computeWrapupData(params: {
       trueGrit,
       stormTrooper,
     },
+    personalProgression,
   };
+}
+
+function buildMockProgressionPoints(): WrapupProgressionPoint[] {
+  // Dec 25–31, 2026 (CET = UTC+1) sample curve summing to exactly 298 points
+  // with a noticeable Final Day (Dec 31) double-points surge.
+  const raw: Array<{
+    day: number;
+    hourCet: number;
+    minute: number;
+    songRank: number;
+    pointsAwarded: number;
+    speedBonus: boolean;
+    doublePoints: boolean;
+  }> = [
+    { day: 25, hourCet: 1, minute: 12, songRank: 1995, pointsAwarded: 2, speedBonus: false, doublePoints: false },
+    { day: 25, hourCet: 10, minute: 28, songRank: 1890, pointsAwarded: 6, speedBonus: true, doublePoints: false },
+    { day: 25, hourCet: 14, minute: 41, songRank: 1838, pointsAwarded: 6, speedBonus: false, doublePoints: false },
+    { day: 25, hourCet: 19, minute: 18, songRank: 1775, pointsAwarded: 8, speedBonus: true, doublePoints: false },
+    { day: 26, hourCet: 9, minute: 5, songRank: 1620, pointsAwarded: 6, speedBonus: false, doublePoints: false },
+    { day: 26, hourCet: 13, minute: 44, songRank: 1564, pointsAwarded: 10, speedBonus: true, doublePoints: false },
+    { day: 26, hourCet: 18, minute: 22, songRank: 1502, pointsAwarded: 8, speedBonus: false, doublePoints: false },
+    { day: 26, hourCet: 22, minute: 35, songRank: 1448, pointsAwarded: 6, speedBonus: false, doublePoints: false },
+    { day: 27, hourCet: 10, minute: 19, songRank: 1320, pointsAwarded: 10, speedBonus: true, doublePoints: false },
+    { day: 27, hourCet: 14, minute: 52, songRank: 1265, pointsAwarded: 8, speedBonus: false, doublePoints: false },
+    { day: 27, hourCet: 19, minute: 31, songRank: 1200, pointsAwarded: 10, speedBonus: false, doublePoints: false },
+    { day: 27, hourCet: 23, minute: 8, songRank: 1146, pointsAwarded: 6, speedBonus: true, doublePoints: false },
+    { day: 28, hourCet: 11, minute: 14, songRank: 1012, pointsAwarded: 10, speedBonus: false, doublePoints: false },
+    { day: 28, hourCet: 15, minute: 27, songRank: 960, pointsAwarded: 12, speedBonus: true, doublePoints: false },
+    { day: 28, hourCet: 20, minute: 45, songRank: 892, pointsAwarded: 8, speedBonus: false, doublePoints: false },
+    { day: 29, hourCet: 9, minute: 38, songRank: 760, pointsAwarded: 10, speedBonus: true, doublePoints: false },
+    { day: 29, hourCet: 14, minute: 11, songRank: 702, pointsAwarded: 12, speedBonus: false, doublePoints: false },
+    { day: 29, hourCet: 18, minute: 49, songRank: 642, pointsAwarded: 10, speedBonus: false, doublePoints: false },
+    { day: 29, hourCet: 22, minute: 16, songRank: 588, pointsAwarded: 8, speedBonus: true, doublePoints: false },
+    { day: 30, hourCet: 10, minute: 42, songRank: 455, pointsAwarded: 12, speedBonus: false, doublePoints: false },
+    { day: 30, hourCet: 15, minute: 17, songRank: 394, pointsAwarded: 10, speedBonus: true, doublePoints: false },
+    { day: 30, hourCet: 20, minute: 3, songRank: 328, pointsAwarded: 12, speedBonus: false, doublePoints: false },
+    { day: 30, hourCet: 23, minute: 24, songRank: 279, pointsAwarded: 8, speedBonus: false, doublePoints: false },
+    // Final Day 2× surge on Dec 31 (100 points)
+    { day: 31, hourCet: 9, minute: 22, songRank: 198, pointsAwarded: 16, speedBonus: false, doublePoints: true },
+    { day: 31, hourCet: 12, minute: 47, songRank: 152, pointsAwarded: 20, speedBonus: true, doublePoints: true },
+    { day: 31, hourCet: 16, minute: 15, songRank: 104, pointsAwarded: 18, speedBonus: false, doublePoints: true },
+    { day: 31, hourCet: 19, minute: 39, songRank: 58, pointsAwarded: 24, speedBonus: true, doublePoints: true },
+    { day: 31, hourCet: 22, minute: 54, songRank: 12, pointsAwarded: 22, speedBonus: true, doublePoints: true },
+  ];
+
+  let cumulativePoints = 0;
+  return raw.map((item) => {
+    cumulativePoints += item.pointsAwarded;
+    const submittedAt =
+      Date.UTC(2026, 11, item.day, item.hourCet - 1, item.minute, 0) / 1000;
+    const dateCet = `2026-12-${String(item.day).padStart(2, "0")}`;
+    return {
+      songRank: item.songRank,
+      submittedAt,
+      pointsAwarded: item.pointsAwarded,
+      cumulativePoints,
+      speedBonus: item.speedBonus,
+      doublePoints: item.doublePoints,
+      dateCet,
+    };
+  });
 }
 
 export function buildMockWrapupData(params: {
   lang: Language;
   generatedAtUtc: number;
+  broadcastStartUtc: number | null;
   broadcastEndUtc: number | null;
 }): WrapupResponse {
   const isNl = params.lang === "nl";
+  const broadcastStartUtc =
+    params.broadcastStartUtc ?? Date.UTC(2026, 11, 24, 23, 0, 0) / 1000;
+  const broadcastEndUtc =
+    params.broadcastEndUtc ?? Date.UTC(2026, 11, 31, 23, 0, 0) / 1000;
+  const mockPoints = buildMockProgressionPoints();
 
   return {
     available: true,
     isPreview: true,
     isMock: true,
     generatedAtUtc: params.generatedAtUtc,
-    broadcastEndUtc: params.broadcastEndUtc,
+    broadcastStartUtc,
+    broadcastEndUtc,
     summary: {
       totalPlayers: 12,
       totalAnswers: 846,
@@ -550,6 +728,18 @@ export function buildMockWrapupData(params: {
           },
         ],
       },
+    },
+    personalProgression: {
+      playerId: "mock-player-2",
+      displayName: "Disco Dan",
+      rank: 2,
+      totalPlayers: 12,
+      totalPoints: 298,
+      correctCount: 126,
+      answeredCount: 159,
+      speedBonusCount: 41,
+      bestDay: computeBestDay(mockPoints),
+      points: mockPoints,
     },
   };
 }
