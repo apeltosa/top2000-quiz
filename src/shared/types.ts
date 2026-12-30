@@ -217,7 +217,19 @@ export interface WrapupProgressionPoint {
   speedBonus: boolean;
   doublePoints: boolean;
   dateCet: string;
+  difficulty: Difficulty;
 }
+
+export interface WrapupDifficultyPointsSlice {
+  totalPoints: number;
+  regularPoints: number;
+  speedBonusPoints: number;
+}
+
+export type WrapupDifficultyPointsBreakdown = Record<
+  Difficulty,
+  WrapupDifficultyPointsSlice
+>;
 
 export interface WrapupBestDay {
   dateCet: string;
@@ -234,6 +246,7 @@ export interface WrapupPersonalProgression {
   answeredCount: number;
   speedBonusCount: number;
   bestDay: WrapupBestDay | null;
+  difficultyBreakdown: WrapupDifficultyPointsBreakdown;
   points: WrapupProgressionPoint[];
 }
 

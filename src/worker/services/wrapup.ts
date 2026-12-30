@@ -1,10 +1,12 @@
 import { inferDoublePointsFromAttempt } from "../../shared/double-points.ts";
 import { similarityRatio } from "../../shared/text-normalize.ts";
 import type {
+  Difficulty,
   Language,
   WrapupAward,
   WrapupAwardWinner,
   WrapupBestDay,
+  WrapupDifficultyPointsBreakdown,
   WrapupPersonalProgression,
   WrapupPodiumEntry,
   WrapupProgressionPoint,
@@ -55,6 +57,7 @@ interface ProgressionRow {
   speed_bonus: number;
   submitted_at: number;
   date_cet: string;
+  difficulty: Difficulty;
   base_points: number;
 }
 
@@ -114,6 +117,7 @@ const PLAYER_PROGRESSION_SQL = `
     a.speed_bonus,
     a.submitted_at,
     s.date_cet,
+    s.difficulty,
     s.points AS base_points
   FROM answers a
   INNER JOIN songs s ON s.rank = a.song_rank
@@ -123,6 +127,27 @@ const PLAYER_PROGRESSION_SQL = `
     AND a.points_awarded > 0
   ORDER BY a.submitted_at ASC, a.id ASC
 `;
+
+export function computeDifficultyBreakdown(
+  points: WrapupProgressionPoint[],
+): WrapupDifficultyPointsBreakdown {
+  const breakdown: WrapupDifficultyPointsBreakdown = {
+    Easy: { totalPoints: 0, regularPoints: 0, speedBonusPoints: 0 },
+    Medium: { totalPoints: 0, regularPoints: 0, speedBonusPoints: 0 },
+    Hard: { totalPoints: 0, regularPoints: 0, speedBonusPoints: 0 },
+  };
+
+  for (const pt of points) {
+    const speedPts = pt.speedBonus ? Math.floor(pt.pointsAwarded / 2) : 0;
+    const regularPts = pt.pointsAwarded - speedPts;
+    const slice = breakdown[pt.difficulty];
+    slice.totalPoints += pt.pointsAwarded;
+    slice.regularPoints += regularPts;
+    slice.speedBonusPoints += speedPts;
+  }
+
+  return breakdown;
+}
 
 function computeBestDay(points: WrapupProgressionPoint[]): WrapupBestDay | null {
   if (points.length === 0) {
@@ -463,6 +488,7 @@ export async function computeWrapupData(params: {
           speedBonus,
           doublePoints,
           dateCet: row.date_cet,
+          difficulty: row.difficulty,
         };
       });
 
@@ -476,6 +502,7 @@ export async function computeWrapupData(params: {
         answeredCount: playerRow.answered_count,
         speedBonusCount: playerRow.speed_bonus_count,
         bestDay: computeBestDay(points),
+        difficultyBreakdown: computeDifficultyBreakdown(points),
         points,
       };
     }
@@ -516,36 +543,37 @@ function buildMockProgressionPoints(): WrapupProgressionPoint[] {
     pointsAwarded: number;
     speedBonus: boolean;
     doublePoints: boolean;
+    difficulty: Difficulty;
   }> = [
-    { day: 25, hourCet: 1, minute: 12, songRank: 1995, pointsAwarded: 2, speedBonus: false, doublePoints: false },
-    { day: 25, hourCet: 10, minute: 28, songRank: 1890, pointsAwarded: 6, speedBonus: true, doublePoints: false },
-    { day: 25, hourCet: 14, minute: 41, songRank: 1838, pointsAwarded: 6, speedBonus: false, doublePoints: false },
-    { day: 25, hourCet: 19, minute: 18, songRank: 1775, pointsAwarded: 8, speedBonus: true, doublePoints: false },
-    { day: 26, hourCet: 9, minute: 5, songRank: 1620, pointsAwarded: 6, speedBonus: false, doublePoints: false },
-    { day: 26, hourCet: 13, minute: 44, songRank: 1564, pointsAwarded: 10, speedBonus: true, doublePoints: false },
-    { day: 26, hourCet: 18, minute: 22, songRank: 1502, pointsAwarded: 8, speedBonus: false, doublePoints: false },
-    { day: 26, hourCet: 22, minute: 35, songRank: 1448, pointsAwarded: 6, speedBonus: false, doublePoints: false },
-    { day: 27, hourCet: 10, minute: 19, songRank: 1320, pointsAwarded: 10, speedBonus: true, doublePoints: false },
-    { day: 27, hourCet: 14, minute: 52, songRank: 1265, pointsAwarded: 8, speedBonus: false, doublePoints: false },
-    { day: 27, hourCet: 19, minute: 31, songRank: 1200, pointsAwarded: 10, speedBonus: false, doublePoints: false },
-    { day: 27, hourCet: 23, minute: 8, songRank: 1146, pointsAwarded: 6, speedBonus: true, doublePoints: false },
-    { day: 28, hourCet: 11, minute: 14, songRank: 1012, pointsAwarded: 10, speedBonus: false, doublePoints: false },
-    { day: 28, hourCet: 15, minute: 27, songRank: 960, pointsAwarded: 12, speedBonus: true, doublePoints: false },
-    { day: 28, hourCet: 20, minute: 45, songRank: 892, pointsAwarded: 8, speedBonus: false, doublePoints: false },
-    { day: 29, hourCet: 9, minute: 38, songRank: 760, pointsAwarded: 10, speedBonus: true, doublePoints: false },
-    { day: 29, hourCet: 14, minute: 11, songRank: 702, pointsAwarded: 12, speedBonus: false, doublePoints: false },
-    { day: 29, hourCet: 18, minute: 49, songRank: 642, pointsAwarded: 10, speedBonus: false, doublePoints: false },
-    { day: 29, hourCet: 22, minute: 16, songRank: 588, pointsAwarded: 8, speedBonus: true, doublePoints: false },
-    { day: 30, hourCet: 10, minute: 42, songRank: 455, pointsAwarded: 12, speedBonus: false, doublePoints: false },
-    { day: 30, hourCet: 15, minute: 17, songRank: 394, pointsAwarded: 10, speedBonus: true, doublePoints: false },
-    { day: 30, hourCet: 20, minute: 3, songRank: 328, pointsAwarded: 12, speedBonus: false, doublePoints: false },
-    { day: 30, hourCet: 23, minute: 24, songRank: 279, pointsAwarded: 8, speedBonus: false, doublePoints: false },
+    { day: 25, hourCet: 1, minute: 12, songRank: 1995, pointsAwarded: 2, speedBonus: false, doublePoints: false, difficulty: "Easy" },
+    { day: 25, hourCet: 10, minute: 28, songRank: 1890, pointsAwarded: 6, speedBonus: true, doublePoints: false, difficulty: "Hard" },
+    { day: 25, hourCet: 14, minute: 41, songRank: 1838, pointsAwarded: 6, speedBonus: false, doublePoints: false, difficulty: "Hard" },
+    { day: 25, hourCet: 19, minute: 18, songRank: 1775, pointsAwarded: 8, speedBonus: true, doublePoints: false, difficulty: "Medium" },
+    { day: 26, hourCet: 9, minute: 5, songRank: 1620, pointsAwarded: 6, speedBonus: false, doublePoints: false, difficulty: "Hard" },
+    { day: 26, hourCet: 13, minute: 44, songRank: 1564, pointsAwarded: 10, speedBonus: true, doublePoints: false, difficulty: "Medium" },
+    { day: 26, hourCet: 18, minute: 22, songRank: 1502, pointsAwarded: 8, speedBonus: false, doublePoints: false, difficulty: "Medium" },
+    { day: 26, hourCet: 22, minute: 35, songRank: 1448, pointsAwarded: 6, speedBonus: false, doublePoints: false, difficulty: "Easy" },
+    { day: 27, hourCet: 10, minute: 19, songRank: 1320, pointsAwarded: 10, speedBonus: true, doublePoints: false, difficulty: "Hard" },
+    { day: 27, hourCet: 14, minute: 52, songRank: 1265, pointsAwarded: 8, speedBonus: false, doublePoints: false, difficulty: "Medium" },
+    { day: 27, hourCet: 19, minute: 31, songRank: 1200, pointsAwarded: 10, speedBonus: false, doublePoints: false, difficulty: "Hard" },
+    { day: 27, hourCet: 23, minute: 8, songRank: 1146, pointsAwarded: 6, speedBonus: true, doublePoints: false, difficulty: "Easy" },
+    { day: 28, hourCet: 11, minute: 14, songRank: 1012, pointsAwarded: 10, speedBonus: false, doublePoints: false, difficulty: "Medium" },
+    { day: 28, hourCet: 15, minute: 27, songRank: 960, pointsAwarded: 12, speedBonus: true, doublePoints: false, difficulty: "Hard" },
+    { day: 28, hourCet: 20, minute: 45, songRank: 892, pointsAwarded: 8, speedBonus: false, doublePoints: false, difficulty: "Easy" },
+    { day: 29, hourCet: 9, minute: 38, songRank: 760, pointsAwarded: 10, speedBonus: true, doublePoints: false, difficulty: "Medium" },
+    { day: 29, hourCet: 14, minute: 11, songRank: 702, pointsAwarded: 12, speedBonus: false, doublePoints: false, difficulty: "Hard" },
+    { day: 29, hourCet: 18, minute: 49, songRank: 642, pointsAwarded: 10, speedBonus: false, doublePoints: false, difficulty: "Medium" },
+    { day: 29, hourCet: 22, minute: 16, songRank: 588, pointsAwarded: 8, speedBonus: true, doublePoints: false, difficulty: "Easy" },
+    { day: 30, hourCet: 10, minute: 42, songRank: 455, pointsAwarded: 12, speedBonus: false, doublePoints: false, difficulty: "Hard" },
+    { day: 30, hourCet: 15, minute: 17, songRank: 394, pointsAwarded: 10, speedBonus: true, doublePoints: false, difficulty: "Medium" },
+    { day: 30, hourCet: 20, minute: 3, songRank: 328, pointsAwarded: 12, speedBonus: false, doublePoints: false, difficulty: "Hard" },
+    { day: 30, hourCet: 23, minute: 24, songRank: 279, pointsAwarded: 8, speedBonus: false, doublePoints: false, difficulty: "Easy" },
     // Final Day 2× surge on Dec 31 (100 points)
-    { day: 31, hourCet: 9, minute: 22, songRank: 198, pointsAwarded: 16, speedBonus: false, doublePoints: true },
-    { day: 31, hourCet: 12, minute: 47, songRank: 152, pointsAwarded: 20, speedBonus: true, doublePoints: true },
-    { day: 31, hourCet: 16, minute: 15, songRank: 104, pointsAwarded: 18, speedBonus: false, doublePoints: true },
-    { day: 31, hourCet: 19, minute: 39, songRank: 58, pointsAwarded: 24, speedBonus: true, doublePoints: true },
-    { day: 31, hourCet: 22, minute: 54, songRank: 12, pointsAwarded: 22, speedBonus: true, doublePoints: true },
+    { day: 31, hourCet: 9, minute: 22, songRank: 198, pointsAwarded: 16, speedBonus: false, doublePoints: true, difficulty: "Easy" },
+    { day: 31, hourCet: 12, minute: 47, songRank: 152, pointsAwarded: 20, speedBonus: true, doublePoints: true, difficulty: "Medium" },
+    { day: 31, hourCet: 16, minute: 15, songRank: 104, pointsAwarded: 18, speedBonus: false, doublePoints: true, difficulty: "Hard" },
+    { day: 31, hourCet: 19, minute: 39, songRank: 58, pointsAwarded: 24, speedBonus: true, doublePoints: true, difficulty: "Hard" },
+    { day: 31, hourCet: 22, minute: 54, songRank: 12, pointsAwarded: 22, speedBonus: true, doublePoints: true, difficulty: "Easy" },
   ];
 
   let cumulativePoints = 0;
@@ -562,6 +590,7 @@ function buildMockProgressionPoints(): WrapupProgressionPoint[] {
       speedBonus: item.speedBonus,
       doublePoints: item.doublePoints,
       dateCet,
+      difficulty: item.difficulty,
     };
   });
 }
@@ -739,6 +768,7 @@ export function buildMockWrapupData(params: {
       answeredCount: 159,
       speedBonusCount: 41,
       bestDay: computeBestDay(mockPoints),
+      difficultyBreakdown: computeDifficultyBreakdown(mockPoints),
       points: mockPoints,
     },
   };

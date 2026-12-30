@@ -5,6 +5,7 @@ import { buildSchedule } from "../src/shared/schedule-builder.ts";
 import type { RawCsvSong, WrapupResponse } from "../src/shared/types.ts";
 import { createApp } from "../src/worker/app.ts";
 import {
+  computeDifficultyBreakdown,
   isAiAnswerTypo,
   reconstructNameHistory,
 } from "../src/worker/services/wrapup.ts";
@@ -155,6 +156,61 @@ describe("Wrap-up helpers", () => {
       isAiAnswerTypo("the reed brass jazz horn", "Saxophone", "Saxofoon"),
     ).toBe(false);
   });
+
+  it("computes difficultyBreakdown separating regular points and extra speed-bonus points", () => {
+    const breakdown = computeDifficultyBreakdown([
+      // Regular Easy (1 pt)
+      {
+        songRank: 2000,
+        submittedAt: 100,
+        pointsAwarded: 1,
+        cumulativePoints: 1,
+        speedBonus: false,
+        doublePoints: false,
+        dateCet: "2026-12-25",
+        difficulty: "Easy",
+      },
+      // Easy + speed bonus (2 pts -> 1 regular + 1 speed)
+      {
+        songRank: 1997,
+        submittedAt: 200,
+        pointsAwarded: 2,
+        cumulativePoints: 3,
+        speedBonus: true,
+        doublePoints: false,
+        dateCet: "2026-12-25",
+        difficulty: "Easy",
+      },
+      // Final Day Medium without speed bonus (4 pts -> 4 regular + 0 speed)
+      {
+        songRank: 50,
+        submittedAt: 300,
+        pointsAwarded: 4,
+        cumulativePoints: 7,
+        speedBonus: false,
+        doublePoints: true,
+        dateCet: "2026-12-31",
+        difficulty: "Medium",
+      },
+      // Final Day Hard + speed bonus (12 pts -> 6 regular + 6 speed)
+      {
+        songRank: 10,
+        submittedAt: 400,
+        pointsAwarded: 12,
+        cumulativePoints: 19,
+        speedBonus: true,
+        doublePoints: true,
+        dateCet: "2026-12-31",
+        difficulty: "Hard",
+      },
+    ]);
+
+    expect(breakdown).toEqual({
+      Easy: { totalPoints: 3, regularPoints: 2, speedBonusPoints: 1 },
+      Medium: { totalPoints: 4, regularPoints: 4, speedBonusPoints: 0 },
+      Hard: { totalPoints: 12, regularPoints: 6, speedBonusPoints: 6 },
+    });
+  });
 });
 
 describe("GET /api/wrapup", () => {
@@ -258,6 +314,19 @@ describe("GET /api/wrapup", () => {
       mockBody.personalProgression!.totalPoints,
     );
     expect(mockBody.personalProgression!.bestDay?.dateCet).toBe("2026-12-31");
+    const mockBreakdown = mockBody.personalProgression!.difficultyBreakdown;
+    expect(
+      mockBreakdown.Easy.totalPoints +
+        mockBreakdown.Medium.totalPoints +
+        mockBreakdown.Hard.totalPoints,
+    ).toBe(mockBody.personalProgression!.totalPoints);
+    for (const diff of ["Easy", "Medium", "Hard"] as const) {
+      expect(mockBreakdown[diff].totalPoints).toBeGreaterThan(0);
+      expect(mockBreakdown[diff].speedBonusPoints).toBeGreaterThan(0);
+      expect(
+        mockBreakdown[diff].regularPoints + mockBreakdown[diff].speedBonusPoints,
+      ).toBe(mockBreakdown[diff].totalPoints);
+    }
   });
 
   it("allows unauthenticated access after broadcast end and ignores ?mock=1 / ?demo=1 without token", async () => {
@@ -732,6 +801,11 @@ describe("GET /api/wrapup", () => {
       answeredCount: 4,
       speedBonusCount: 3,
       bestDay: { dateCet: "2026-12-25", points: 8 },
+      difficultyBreakdown: {
+        Easy: { totalPoints: 6, regularPoints: 3, speedBonusPoints: 3 },
+        Medium: { totalPoints: 0, regularPoints: 0, speedBonusPoints: 0 },
+        Hard: { totalPoints: 6, regularPoints: 3, speedBonusPoints: 3 },
+      },
       points: [
         {
           songRank: 2000,
@@ -741,6 +815,7 @@ describe("GET /api/wrapup", () => {
           speedBonus: true,
           doublePoints: false,
           dateCet: "2026-12-25",
+          difficulty: "Easy",
         },
         {
           songRank: 1998,
@@ -750,6 +825,7 @@ describe("GET /api/wrapup", () => {
           speedBonus: true,
           doublePoints: false,
           dateCet: "2026-12-25",
+          difficulty: "Hard",
         },
         {
           songRank: 1,
@@ -759,6 +835,7 @@ describe("GET /api/wrapup", () => {
           speedBonus: true,
           doublePoints: true,
           dateCet: "2026-12-31",
+          difficulty: "Easy",
         },
       ],
     });
@@ -781,6 +858,11 @@ describe("GET /api/wrapup", () => {
       answeredCount: 1,
       speedBonusCount: 0,
       bestDay: null,
+      difficultyBreakdown: {
+        Easy: { totalPoints: 0, regularPoints: 0, speedBonusPoints: 0 },
+        Medium: { totalPoints: 0, regularPoints: 0, speedBonusPoints: 0 },
+        Hard: { totalPoints: 0, regularPoints: 0, speedBonusPoints: 0 },
+      },
       points: [],
     });
 
@@ -802,6 +884,11 @@ describe("GET /api/wrapup", () => {
       answeredCount: 0,
       speedBonusCount: 0,
       bestDay: null,
+      difficultyBreakdown: {
+        Easy: { totalPoints: 0, regularPoints: 0, speedBonusPoints: 0 },
+        Medium: { totalPoints: 0, regularPoints: 0, speedBonusPoints: 0 },
+        Hard: { totalPoints: 0, regularPoints: 0, speedBonusPoints: 0 },
+      },
       points: [],
     });
 
@@ -817,6 +904,11 @@ describe("GET /api/wrapup", () => {
     expect(demoBody.personalProgression?.totalPoints).toBe(1);
     expect(demoBody.personalProgression?.correctCount).toBe(1);
     expect(demoBody.personalProgression?.answeredCount).toBe(1);
+    expect(demoBody.personalProgression?.difficultyBreakdown).toEqual({
+      Easy: { totalPoints: 1, regularPoints: 1, speedBonusPoints: 0 },
+      Medium: { totalPoints: 0, regularPoints: 0, speedBonusPoints: 0 },
+      Hard: { totalPoints: 0, regularPoints: 0, speedBonusPoints: 0 },
+    });
     expect(demoBody.personalProgression?.points).toEqual([
       {
         songRank: 1997,
@@ -826,6 +918,7 @@ describe("GET /api/wrapup", () => {
         speedBonus: false,
         doublePoints: false,
         dateCet: "2026-12-25",
+        difficulty: "Easy",
       },
     ]);
   });

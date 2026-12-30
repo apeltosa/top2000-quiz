@@ -271,6 +271,15 @@ export interface Translations {
         totalPlayers: number,
       ) => string;
       chartEmptyAriaLabel: string;
+      difficultyStripAria: (
+        easyPts: number,
+        easySpeed: number,
+        mediumPts: number,
+        mediumSpeed: number,
+        hardPts: number,
+        hardSpeed: number,
+      ) => string;
+      speedBonusStripKey: (formattedPoints: string) => string;
     };
     summary: {
       kicker: string;
@@ -612,6 +621,17 @@ export const TRANSLATIONS: Record<Language, Translations> = {
         chartAriaLabel: (points, correct, rank, totalPlayers) =>
           `Cumulative points progression graph ending at ${points} points with ${correct} correct answers, ranked ${rank} of ${totalPlayers}.`,
         chartEmptyAriaLabel: "Points progression graph with no points scored yet.",
+        difficultyStripAria: (
+          easyPts,
+          easySpeed,
+          mediumPts,
+          mediumSpeed,
+          hardPts,
+          hardSpeed,
+        ) =>
+          `Points by difficulty: Easy ${easyPts} (${easySpeed} from speed bonuses), Medium ${mediumPts} (${mediumSpeed} from speed bonuses), Hard ${hardPts} (${hardSpeed} from speed bonuses).`,
+        speedBonusStripKey: (formattedPoints) =>
+          `Striped = 2× speed bonus (+${formattedPoints})`,
       },
       summary: {
         kicker: "Gelukkig Nieuwjaar!",
@@ -954,6 +974,17 @@ export const TRANSLATIONS: Record<Language, Translations> = {
         chartAriaLabel: (points, correct, rank, totalPlayers) =>
           `Grafiek van je cumulatieve puntenverloop, eindigend op ${points} punten met ${correct} goede antwoorden, nummer ${rank} van ${totalPlayers}.`,
         chartEmptyAriaLabel: "Grafiek van je puntenverloop zonder gescoorde punten.",
+        difficultyStripAria: (
+          easyPts,
+          easySpeed,
+          mediumPts,
+          mediumSpeed,
+          hardPts,
+          hardSpeed,
+        ) =>
+          `Punten per moeilijkheidsgraad: Makkelijk ${easyPts} (${easySpeed} uit snelheidsbonussen), Gemiddeld ${mediumPts} (${mediumSpeed} uit snelheidsbonussen), Moeilijk ${hardPts} (${hardSpeed} uit snelheidsbonussen).`,
+        speedBonusStripKey: (formattedPoints) =>
+          `Gestreept = 2× snelheidsbonus (+${formattedPoints})`,
       },
       summary: {
         kicker: "Gelukkig Nieuwjaar!",

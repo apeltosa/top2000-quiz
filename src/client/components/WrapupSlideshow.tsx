@@ -23,6 +23,7 @@ import {
   OrnamentalDivider,
   StainedGlassCrest,
 } from "./ArtNouveauFrames.tsx";
+import { DifficultyPointsStrip } from "./DifficultyPointsStrip.tsx";
 import { PointsProgressionChart } from "./PointsProgressionChart.tsx";
 import {
   ClenchedFistIcon,
@@ -711,6 +712,11 @@ export function WrapupSlideshow({
           progression={progression}
           broadcastStartUtc={data.broadcastStartUtc}
           broadcastEndUtc={data.broadcastEndUtc}
+        />
+
+        <DifficultyPointsStrip
+          breakdown={progression.difficultyBreakdown}
+          totalPoints={progression.totalPoints}
         />
 
         <div className="wrapup-progression-stats">

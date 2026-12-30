@@ -25,6 +25,7 @@ function makePoint(
     speedBonus: overrides.speedBonus ?? false,
     doublePoints: overrides.doublePoints ?? false,
     dateCet: overrides.dateCet ?? "2026-12-25",
+    difficulty: overrides.difficulty ?? "Medium",
   };
 }
 
